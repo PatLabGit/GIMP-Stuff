@@ -1,0 +1,920 @@
+; 2026/12/07 > calendar-gimp3.scm adapted for GIMP 3 by PixLab (Patrice Laborda)
+; Checked & corrected
+; Inventoried all 51 distinct GIMP procedure calls used by the script.
+; Checked the GIMP 3 procedure names, argument counts, changed argument orders, and return-value handling.
+; Replaced both old fill constants with the GIMP 3 enum names: FILL-TRANSPARENT and FILL-BACKGROUND. 
+; Corrected gimp-layer-new to GIMP 3's argument order: image, name, width, height, type, opacity, mode. 
+; Checked the layer insertion, selected-layer, text, selection, and named-buffer procedure changes against the GIMP 3 references. 
+; Removed the unsupported progress calls and updated the legacy registration placeholders to -1.
+;==================================================
+; sg-calendar-from-210.scm
+; Last modification by PixLab
+; Added Translation: Ukrainian (PixLab) also added translation of Serbian Latin & Cyrillic (Skynet), Croatian (Skynet), Slovenian (Skynet), Macedonian (Skynet), Swedish (Ullis), Russian (Leonid), Catalan (Xavier)
+; Increase Years up to 2099 all tested 1 by 1
+; Change all labels to be a lot more descriptive
+; Change default values, added sliders, fixed a bug in "Date position"
+; 2023/10/06 -> on GIMP 2.10.34 > http://gimpchat.com/viewtopic.php?f=9&t=20565&start=0
+;==================================================
+; 210_calendar.scm
+; last modified/tested by Paul Sherman [gimphelp.org]
+; 05/11/2019 on GIMP 2.10.10
+;==================================================
+;
+; Installation:
+; This script should be placed in the user or system-wide script folder.
+;
+; GIMP 3.2.8 user script folders:
+;   Windows: %APPDATA%\\GIMP\\3.0\\scripts
+;   Linux:   ~/.config/GIMP/3.0/scripts
+;   macOS:   ~/Library/Application Support/GIMP/3.0/scripts
+;
+; The legacy GIMP 2.10 paths below are retained as historical notes.
+;
+;	Windows 7/10
+;	C:\Program Files\GIMP 2\share\gimp\2.0\scripts
+;	or
+;	C:\Users\YOUR-NAME\AppData\Roaming\GIMP\2.10\scripts
+;	
+;    
+;	Linux
+;	/home/yourname/.config/GIMP/2.10/scripts  
+;	or
+;	Linux system-wide
+;	/usr/share/gimp/2.0/scripts
+;
+;==================================================
+;
+; LICENSE
+;
+;    This program is free software: you can redistribute it and/or modify
+;    it under the terms of the GNU General Public License as published by
+;    the Free Software Foundation, either version 3 of the License, or
+;    (at your option) any later version.
+;
+;    This program is distributed in the hope that it will be useful,
+;    but WITHOUT ANY WARRANTY; without even the implied warranty of
+;    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;    GNU General Public License for more details.
+;
+;    You should have received a copy of the GNU General Public License
+;    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+;
+;==============================================================
+; Original information 
+
+; Revision: January 2012 - added Hungarian translation (thanks to petrikp)
+;           March 2012   - added Polish (thanks to Mario)
+; 'layout'
+;   0 = Allow week 6
+;   1 = Force week 6
+;   2 = Wrap w6 to w1
+;   3 = Wrap w6 to w5
+;==============================================================
+
+
+(define (sg-calendar-rect-select image x y width height)
+  (gimp-context-push)
+  (gimp-context-set-feather FALSE)
+  (gimp-image-select-rectangle image CHANNEL-OP-REPLACE x y width height)
+  (gimp-context-pop)
+)
+
+(define (sg-calendar-load-selection image channel)
+  (gimp-context-push)
+  (gimp-context-set-antialias FALSE)
+  (gimp-context-set-feather FALSE)
+  (gimp-image-select-item image CHANNEL-OP-REPLACE channel)
+  (gimp-context-pop)
+)
+
+(define sg-calendar-languages '("English" "German" "Italian" "Spanish" "French" "Hungarian" "Polish" "Ukrainian"    
+                                "Serbian latin" "Serbian cyrilic" "Croatian"  "Slovenian" 
+                                "Macedonian"    "Swedish"  "Russian"  "Catalan") )
+
+(define sg-calendar-months '( ("January"     "February"     "March"       "April" 
+                               "May"         "June"         "July"        "August" 
+                               "September"   "October"      "November"    "December" )
+                  ; German   
+                              ("Januar"      "Februar"      "März"        "April" 
+                               "Mai"         "Juni"         "Juli"        "August" 
+                               "September"   "Oktober"      "November"    "Dezember" )
+                  ; Italian
+                              ("Gennaio"     "Febbraio"     "Marzo"       "Aprile" 
+                               "Maggio"      "Giugno"       "Luglio"      "Agosto" 
+                               "Settembre"   "Ottobre"      "Novembre"    "Dicembre" )
+                  ; Spanish
+                              ("Enero"       "Febrero"      "Marzo"       "Abril" 
+                               "Mayo"        "Junio"        "Julio"       "Agosto" 
+                               "Septiembre"  "Octubre"      "Noviembre"   "Diciembre" ) 
+                  ; French                               
+                              ("Janvier"     "Février"      "Mars"        "Avril" 
+                               "Mai"         "Juin"         "Juillet"     "Août" 
+                               "Septembre"   "Octobre"      "Novembre"    "Décembre")
+                  ; Hungarian
+                              ("Január"      "Február"      "Március"     "Április" 
+                               "Május"       "Június"       "Július"      "Augusztus" 
+                               "Szeptember"  "Október"      "November"    "December" ) 
+                  ; Polish
+                              ("Stycze"      "Luty"         "Marzec"      "Kwiecie" 
+                               "Maj"         "Czerwiec"     "Lipiec"      "Sierpie" 
+                               "Wrzesie"     "Padziernik"   "Listopad"    "Grudzie" )                              
+                  ; Ukrainian
+                              ("Січень"      "Лютий"       "Березень"    "Квітень" 
+                               "Травень"     "Червень"     "Липень"      "Серпень" 
+                               "Вересень"    "Жовтень"     "Листопад"    "Грудень" )
+                  ; Serbian Latin
+                              ("Januar"      "Februar"      "Mart"        "April"
+                             "Maj"           "Jun"          "Jul"         "Avgust"
+                             "Septembar"     "Oktobar"      "Novembar"    "Decembar")                             
+                 ; Serbian cyrilic
+                              ("Јануар"      "Фебруар"      "Март"        "Април"
+                               "Мај"         "Јун"          "Јул"         "Август"
+                               "Септембар"   "Октобар"      "Новембар"    "Децембар")   
+                 ; Croatian
+                              ("Siječanj"      "Veljača"      "Ožujak"      "Travanj"
+                               "Svibanj"       "Lipanj"       "Srpanj"      "Kolovoz"
+                               "Rujan"         "Listopad"     "Studeni"     "Prosinac")  
+                 ; Slovenian
+                              ("Januar"        "Februar"      "Marec"       "April"
+                               "Maj"           "Junij"        "Julij"       "Avgust"
+                               "September"     "Oktober"      "November"    "December")   
+                 ; Macedonian
+                              ("Коложег"       "Сечко"        "Цутар"       "Тревен"
+                               "Косар"         "Жетвар"       "Златец"      "Житар"
+                               "Гроздобер"     "Листопад"     "Студен"      "Снежник") 
+                 ; Swedish
+                              ("Januari"       "Februari"     "Mars"        "April" 
+                               "Maj"           "Juni"         "Juli"        "Augusti" 
+                               "September"     "Oktober"      "November"    "December")   
+                 ; Russian
+                             ("Январь"        "Февраль"      "Март"        "Апрель" 
+                              "Май"           "Июнь"         "Июль"        "Август" 
+                              "Сентябрь"      "Октябрь"      "Ноябрь"      "Декабрь")
+                 ; Catalan
+                            ("Gener"         "Febrer"       "Març"        "Abril" 
+                             "Maig"          "Juny"         "Juliol"      "Agost" 
+                             "Setembre"      "Octubre"      "Novembre"    "Desembre")
+                             
+                              ))
+(define sg-calendar-weekdays '( ("Monday"       "Tuesday"    "Wednesday"   "Thursday" 
+                                 "Friday"       "Saturday"   "Sunday" )
+                  ; German
+                                ("Montag"       "Dienstag"   "Mittwoch"    "Donnerstag" 
+                                 "Freitag"      "Samstag"    "Sonntag" )
+                  ; Italian
+                                ("Lunedi"       "Martedi"    "Mercoledi"   "Giovedi" 
+                                 "Venerdi"      "Sabato"     "Domenica" )
+                  ; Spanish
+                                ("Lunes"        "Martes"     "Miercoles"   "Jueves" 
+                                 "Viernes"      "Sabado"     "Domingo" ) 
+                  ; French
+                                ("Lundi"        "Mardi"      "Mercredi"    "Jeudi" 
+                                 "Vendredi"     "Samedi"     "Dimanche" ) 
+                  ; Hungarian
+                                ("vasárnap"     "hétfő"      "kedd"        "szerda" 
+                                 "csütörtök"    "péntek"     "szombat" ) 
+                  ; Polish
+                                ("Poniedziałek" "Wtorek"     "Środa"       "Czwartek" 
+                                 "Piątek"       "Sobota"     "Niedziela" )
+                 ; Ukrainian
+                                ("Понеділок"    "Вівторок"    "Середа"    "Четвер" 
+                                 "П'ятниця"     "Субота"      "Неділя" )   
+                 ; Serbian latin
+                                ("Ponedeljak"    "Utorak"       "Sreda"   "Četvrtak" 
+                                 "Petak"         "Subota"       "Nedelja") 
+                 ; Serbian Cyrillic
+                                ("Понедељак"     "Уторак"       "Среда"   "Четвртак"
+                                 "Петак"         "Субота"       "Недеља") 
+                 ; Croatian     
+                                ("Ponedjeljak"   "Utorak"       "Srijeda"   "Četvrtak" 
+                                 "Petak"         "Subota"       "Nedjelja")
+                 ; Slovenian    
+                                ("Ponedeljek"    "Torek"        "Sreda"     "Četrtek" 
+                                 "Petek"         "Sobota"       "Nedelja")  
+                 ; Macedonian  
+                                ("Понеделник"    "Вторник"      "Среда"    "Четврток"
+                                 "Петок"         "Сабота"       "Недела") 
+                 ; Swedish
+                                ("Måndag"        "Tisdag"       "Onsdag"    "Torsdag"
+                                 "Fredag"        "Lördag"       "Söndag")   
+                 ; Russian 
+                                ("Понедельник"   "Вторник"      "Среда"     "Четверг"
+                                 "Пятница"       "Суббота"      "Воскресенье") 
+                 ; Catalan 
+                                ("Dilluns"       "Dimarts"      "Dimecres"   "Dijous"
+                                 "Divendres"     "Dissabte"     "Diumenge")   
+                                ))
+
+;; Perform a crude search for the largest font that will fit within
+;; the cell (this algorithm could be better!)
+;
+(define (sg-calendar-calc-fontsize text font fontsize% width height)
+  (let* ((fontsize 6) ;; minimum possible fontsize
+         (extents '())
+         (last-extents '())
+         (last-fontsize 3)
+         (adjust 2) )
+    (set! extents (gimp-text-get-extents-font text fontsize font))
+    (set! width (* width fontsize% 0.01))
+    (set! height (* height fontsize% 0.01))
+    (while (and (not (= last-fontsize fontsize)) (not (equal? extents last-extents)))
+      (if (or (> (car extents) width) (> (cadr extents) height))
+        (begin 
+          (set! fontsize last-fontsize)
+          (set! adjust (+ (* (- adjust 1) 0.5) 1)) )
+        (begin
+          (set! last-extents extents)
+          (set! last-fontsize fontsize) ) )
+      (set! fontsize (truncate (* fontsize adjust)))
+      (set! extents (gimp-text-get-extents-font text fontsize font)) )
+    (max fontsize 6) ) )
+  
+
+(define (210-calendar-month-internal image drawable lang month year sunday? letters-in-day layout text-font number-font fontsize% justify? border border-color gravity show-title?)
+  ;; 'leap-year' returns one if given year is a leap year, else zero
+  ;
+  (define (leap-year yy) 
+    (if (= (modulo yy 4) 0)
+      (if  (or (> (modulo yy 100) 0) (= (modulo yy 400) 0))
+        1
+        0 )
+      0 ) )
+
+  ;; Given a Gregorian date, the following computes the number of days that have elapsed since
+  ;; March 1st, 0000. This date is chosen as an absolute reference
+  ;; so that leap days occur at the "end of the year" (simplifying 
+  ;; calculations). For lack of a better name, I shall call this a
+  ;; "martius date" after the Roman word for the month of March.
+  ;
+  (define (gregorian->martius yy mm dd)
+    (set! mm (modulo (+ mm 9) 12))
+    (set! yy (- yy (truncate (/ mm 10))))
+    (inexact->exact (+ (truncate (* 365 yy)) 
+                       (truncate (/ yy 4)) 
+                       (- (truncate (/ yy 100))) 
+                       (truncate (/ yy 400)) 
+                       (round (* mm 30.6)) dd -1 )) )
+
+  ;; Given a Gregorian date, return the day of the week (0=Sunday, 1=Monday,...)
+  ;
+  (define (day-of-week yy mm dd)
+    (modulo (+ (gregorian->martius yy mm dd) 3) 7) )
+
+  ;; The following converts from an absolute number of days since 
+  ;; March 1st, 0000 (i.e., a "martius date") to a Gregorian date
+  ;; A list is returned containing '(year month day)
+  ;
+  (define (martius->gregorian mdays)
+    (let* ((yy 0)
+           (mm 0)
+           (mi 0)
+           (dd 0) )
+      (set! yy (truncate (+ (/ mdays 365.2425) (/ 1.4780 365.2425))))
+      (set! dd (- mdays (truncate (* yy 365.2425))))
+      (when (< dd 0)
+        (set! yy (- yy 1))
+        (set! dd (- mdays (truncate (* yy 365.2425)))) )
+      (set! mi (inexact->exact (truncate (/ (+ 0.52 dd) 30.60))))
+      (set! mm (+ (modulo (+ mi 2) 12) 1))
+      (set! yy (+ yy (truncate (/ (+ mi 2) 12))))
+      (set! dd (+ (- dd (round (* mi 30.6))) 1))
+      (list yy mm dd) ) )
+
+  ;; Create a list of floats evenly distributed between start and end
+  ;
+  (define (algebraic-prog start end elements)
+    (let ((elements (inexact->exact elements))
+          (incr (if (zero? start)
+                  (/ end (- elements 1))
+                  (/ (- (/ end start) 1) (- elements 1)) ) ) )
+      (let 
+        loop ((cnt (- elements 1))
+              (lis (if (zero? start)
+                     '(0)
+                     '(1) ) ) )
+        (if (zero? cnt)
+          (if (zero? start)
+            (reverse lis)
+            (map * (reverse lis) (make-list elements start)) )
+          (loop (- cnt 1) (cons (+ (car lis) incr) lis)) ) ) ) )
+
+  ;; Create a frame layer for a cell
+  ;
+  (define (create-cell-frame x y w h)
+    (let* ((frame-layer (car (gimp-layer-new image
+                                             "Cell #1" w h
+                                             RGBA-IMAGE
+                                             100 LAYER-MODE-NORMAL-LEGACY ))) )
+      (gimp-drawable-fill frame-layer FILL-TRANSPARENT)
+      (gimp-image-insert-layer image frame-layer 0 0)
+      (gimp-layer-set-offsets frame-layer x y)
+      (sg-calendar-rect-select image (+ x border) (+ y border) (- w (* 2 border)) (- h (* 2 border)))
+      (gimp-selection-invert image)
+      (gimp-context-set-background border-color)
+      (gimp-drawable-edit-fill frame-layer FILL-BACKGROUND)
+      (gimp-selection-none image)
+      frame-layer ) )
+  
+  ;; Create the text layer for a cell-frame
+  ;
+  (define (create-cell-text text font fontsize gravity frame-layer)
+    (let* ((text-layer (car (gimp-text-font image -1 
+                                                0 0 
+                                                text (* 2 border) 
+                                                TRUE fontsize 
+                                                 font )))
+           (x-align 0)
+           (y-align 0) )
+      (if (or (= gravity 0) (= gravity 1) (= gravity 2))
+        (set! y-align -1)
+        (when (or (= gravity 6) (= gravity 7) (= gravity 8))
+          (set! y-align 1) ) )
+      (if (or (= gravity 0) (= gravity 3) (= gravity 6))
+        (set! x-align -1)
+        (when (or (= gravity 2) (= gravity 5) (= gravity 8))
+          (set! x-align 1) ) )
+      (fu-align-layers frame-layer text-layer x-align y-align)
+      text-layer
+      )
+    )
+
+  ;; align layer(s) with a base-layer (layers can be either a single layer or a list of layers)
+  ;; vert-align and horiz-align
+  ;;  -1 = LEFT, 0 = CENTER, 1 = RIGHT
+  ;
+  (define (fu-align-layers base-layer layers vert-align horiz-align)
+    (let* ((anchor-x (car (gimp-drawable-get-offsets base-layer)))
+           (anchor-y (cadr (gimp-drawable-get-offsets base-layer)))
+           (width (car (gimp-drawable-get-width base-layer)))
+           (height (car (gimp-drawable-get-height base-layer))) )
+      (unless (pair? layers)
+        (set! layers (list layers)) )
+      (if (>= vert-align 0)
+        (if (= vert-align 0)
+          (set! anchor-x (+ anchor-x (/ width 2)))
+          (set! anchor-x (+ anchor-x width)) ) )
+      (if (>= horiz-align 0)
+        (if (= horiz-align 0)
+          (set! anchor-y (+ anchor-y (/ height 2)))
+          (set! anchor-y (+ anchor-y height)) ) )
+      (while (pair? layers)
+        (let* (
+            (layer (car layers))
+            (ref-x (car (gimp-drawable-get-offsets layer)))
+            (ref-y (cadr (gimp-drawable-get-offsets layer)))
+            (orig-x ref-x)
+            (orig-y ref-y)
+            (offset-x 0)
+            (offset-y 0)
+            )
+          (set! width (car (gimp-drawable-get-width layer)))
+          (set! height (car (gimp-drawable-get-height layer)))
+          (if (>= vert-align 0)
+            (if (= vert-align 0)
+              (set! ref-x (+ ref-x (/ width 2)))
+              (set! ref-x (+ ref-x width))
+              )
+            )
+          (if (>= horiz-align 0)
+            (if (= horiz-align 0)
+              (set! ref-y (+ ref-y (/ height 2)))
+              (set! ref-y (+ ref-y height))
+              )
+            )
+          (set! offset-x (+ orig-x (- anchor-x ref-x)))
+          (set! offset-y (+ orig-y (- anchor-y ref-y)))
+          (gimp-layer-set-offsets layer offset-x offset-y)
+          )
+        (set! layers (cdr layers))
+        )
+      )
+    )
+  ;; return a list of visible layers
+  ;
+  (define (fu-get-visible-layers image)
+    (let loop ((layers (vector->list (car (gimp-image-get-layers image))))
+               (viewables '()) )
+      (if (null? layers)
+        (if (null? viewables)
+          '()
+          (reverse viewables) )
+        (loop (cdr layers)
+              (if (zero? (car (gimp-item-get-visible (car layers))))
+                viewables
+                (cons (car layers) viewables) ) ) ) ) )
+        
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main definition starts here ;; 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+  (let* ((bg-layer 0)
+         (x1 0)
+         (x2 0)
+         (y1 0)
+         (y2 0)
+         (X's '())
+         (Y's '()) 
+         (x's '())
+         (y's '())
+         (row 0)
+         (total-rows 6)
+         (col 0)
+         (text-fontsize 6)
+         (number-fontsize 6)
+         (firstday (day-of-week year (+ month 1) 1))
+         (days-in-month (vector 31 (+ 28 (leap-year year)) 31 30 31 30 31 31 30 31 30 31))
+         (i 0)
+         (frames '())
+         (frame-layer 0)
+         (cal-days '())
+         (dates-layer 0)
+         (title-layer 0)
+         (title-band 0)
+         (title-fontsize 6)
+         (title-extents '())
+         (visibles '())
+         (buffer "")
+         (layers '())
+         (orig-bg (car (gimp-context-get-background)))
+         (orig-sel 0)
+         (months (list->vector (list-ref sg-calendar-months lang)))
+         (title-string (string-append (vector-ref months month) " " (number->string year)))
+         (weekday-strings (list->vector (map (lambda (x) 
+                                               (substring x 
+                                                          0 
+                                                          (min (+ letters-in-day 1)
+                                                               (string-length x) ) ) )
+                                             (list-ref sg-calendar-weekdays lang) )))
+         )         
+    (gimp-context-push)
+    (gimp-image-undo-group-start image)
+	
+	
+    (if (not (= RGB (car (gimp-image-get-base-type image))))
+			 (gimp-image-convert-rgb image))	
+	
+	
+	
+    (set! orig-sel (car (gimp-selection-save image)))
+    (set! buffer (car (gimp-edit-named-copy (vector drawable) "buffer")))
+    (set! bg-layer (car (gimp-edit-named-paste drawable buffer FALSE)))
+    (gimp-floating-sel-to-layer bg-layer)
+    (gimp-buffer-delete buffer)
+
+
+    (set! x1 (+ border (car (gimp-drawable-get-offsets bg-layer))))
+    (set! x2 (- (+ x1 (car (gimp-drawable-get-width bg-layer))) (* 2 border)))
+    (set! y1 (+ border (cadr (gimp-drawable-get-offsets bg-layer))))
+    (set! y2 (- (+ y1 (car (gimp-drawable-get-height bg-layer))) (* 2 border)))
+    (set! X's (map round (algebraic-prog x1 x2 8)))
+    (set! Y's (map round (algebraic-prog y1 y2 7))) ;; 1 row for header + five rows for weeks 
+    (set! x's X's)
+    (set! y's Y's)
+    (set! visibles (fu-get-visible-layers image))
+    (set! months (list->vector (list-ref sg-calendar-months lang)))
+    (set! weekday-strings (list->vector (map (lambda (x) 
+                                               (substring x 
+                                                          0 
+                                                          (min (+ letters-in-day 1)
+                                                               (string-length x) ) ) )
+                                             (list-ref sg-calendar-weekdays lang) )))
+    (unless (= sunday? TRUE)
+       (set! firstday (modulo (- firstday 1) 7))
+      )
+    (when (or (= layout 1) (and (= layout 0) (> (+ firstday (vector-ref days-in-month month)) 35)))
+      (set! Y's (map round (algebraic-prog y1 y2 8))) ;; 1 row for header + six rows for weeks 
+      (set! y's Y's)
+      (set! total-rows 7)
+      )
+    (when (= show-title? TRUE)
+      ;; Reserve a band above the weekday row for the month/year heading.
+      (set! title-band (max 1 (round (* (/ (- y2 y1) total-rows) 0.85))))
+      (set! title-fontsize (sg-calendar-calc-fontsize title-string text-font 80
+                                                       (- x2 x1) (* title-band 0.8)))
+      (set! title-extents (gimp-text-get-extents-font title-string title-fontsize text-font))
+      (set! Y's (map round (algebraic-prog (+ y1 title-band) y2 (+ total-rows 1))))
+      (set! y's Y's)
+      )
+    ;; Add header row with day labels
+    ;; Determine fontsize for days
+    (set! text-fontsize (apply min (map (lambda (text)
+                               (sg-calendar-calc-fontsize text 
+                                              text-font 
+                                              80 
+                                              (- (cadr X's) (car X's) (* 2 border)) 
+                                              (- (cadr Y's) (car Y's) (* 2 border)) ) )
+                             (vector->list weekday-strings) ) ) )
+    (set! x's X's)
+    (while (< i 7)
+      (set! frames (cons (create-cell-frame (car x's) ; cell upper-left x
+                                             (car y's) ; cell upper-left y
+                                             (round (- (cadr x's) (car x's))) ; width
+                                             (round (- (cadr y's) (car y's)))) ; height
+                                             frames))
+      (set! cal-days (cons (create-cell-text (vector-ref weekday-strings (modulo (- i sunday? ) 7))
+                                             text-font
+                                             text-fontsize 
+                                             7 ;; center text in cell
+                                             (car frames)) 
+                                             cal-days ))
+      (set! i (+ i 1))
+      (set! x's (cdr x's))
+      )
+    (set! row (+ row 1))
+    (set! y's (cdr y's))
+    (set! x's X's)
+    (set! i 0)
+
+    ;; Determine fontsize for numbers
+    (if (< fontsize% 80)
+      (set! number-fontsize (sg-calendar-calc-fontsize "30" number-font fontsize% (- (cadr X's) (car X's) (* 4 border))  (- (cadr Y's) (car Y's) (* 4 border))))
+      (set! number-fontsize (sg-calendar-calc-fontsize "30" number-font fontsize% (- (cadr X's) (car X's) (* 2 border))  (- (cadr Y's) (car Y's) (* 2 border))))
+      )
+    ;; create grid of "cells"
+    ;; grid contains cells for the days
+    ;; Each cell has a transparent layer with optional border and
+    ;; valid days have a text layer holding the day number. 
+    ;; the day of the month is "0" if cell is not in month
+    ;; 
+    (if (= layout 2) 
+      (while (> (- (+ firstday (vector-ref days-in-month month)) i) 35)
+        (set! frames (cons (create-cell-frame (car x's) ; cell upper-left x
+                                               (car y's) ; cell upper-left y
+                                               (round (- (cadr x's) (car x's))) ; width
+                                               (round (- (cadr y's) (car y's)))) ; height
+                                               frames))
+        (let* (
+            (date (+ (- 36 firstday) i))
+            (date-str (number->string date))
+            )
+          (set! cal-days (cons (create-cell-text date-str number-font number-fontsize gravity (car frames)) cal-days))
+          )
+        (set! i (+ i 1))
+        (set! x's (cdr x's))
+        (set! col (+ col 1))
+        )
+      )
+    (let* (
+        (bindle-x (car x's))
+        )
+      (while (< i firstday)
+        (set! i (+ i 1))
+        (set! x's (cdr x's))
+        )
+      (unless (= i col)
+        (set! frames (cons (create-cell-frame bindle-x ; cell upper-left x
+                                               (car y's) ; cell upper-left y
+                                               (round (- (car x's) bindle-x)) ; width
+                                               (round (- (cadr y's) (car y's)))) ; height
+                                               frames))
+        (set! col i)
+        )
+      )
+    (while (< row total-rows)
+      (while (and (< col 7) (< i (+ (vector-ref days-in-month month) firstday)))
+        (set! frames (cons (create-cell-frame (car x's) ; cell upper-left x
+                                               (car y's) ; cell upper-left y
+                                               (round (- (cadr x's) (car x's))) ; width
+                                               (round (- (cadr y's) (car y's)))) ; height
+                                               frames))
+        (let* (
+            (date (+ (- i firstday) 1))
+            (date-str (if (and (= justify? TRUE) (< date 10))
+                          (string-append " " (number->string date))
+                          (number->string date)))
+            (double-day 0)
+            (cal-day 0)
+            )
+          (set! cal-day (create-cell-text date-str number-font number-fontsize gravity (car frames)))
+          (if (= layout 3) ;; if needed, squeeze two dates into text cell (e.g., 23/30, 24/31)
+            (when (and (> (+ firstday (vector-ref days-in-month month)) 35) 
+                       (= row 5)
+                       (<= (+ date 7) (vector-ref days-in-month month)))
+
+              (gimp-drawable-edit-clear cal-day)
+              (set! double-day (create-cell-text date-str number-font (* number-fontsize 0.5) 0 cal-day))
+              (set! cal-day (car (gimp-image-merge-down image double-day EXPAND-AS-NECESSARY)))
+              (set! double-day (create-cell-text (number->string (+ date 7)) number-font (* number-fontsize 0.5) 8 cal-day))
+              (set! cal-day (car (gimp-image-merge-down image double-day EXPAND-AS-NECESSARY)))
+              )
+            )
+          (set! cal-days (cons cal-day cal-days))
+          )
+        (set! i (+ i 1))
+        (set! x's (cdr x's))
+        (set! col (+ col 1))
+        )
+      (unless (or (< i (+ (vector-ref days-in-month month) firstday)) (= col 7))
+        (let* (
+            (bindle-x (car x's))
+            )
+          (while (< col 7)
+            (set! i (+ i 1))
+            (set! x's (cdr x's))
+            (set! col (+ col 1))
+            )
+          (set! frames (cons (create-cell-frame bindle-x ; cell upper-left x
+                                                 (car y's) ; cell upper-left y
+                                                 (round (- (car x's) bindle-x)) ; width
+                                                 (round (- (cadr y's) (car y's)))) ; height
+                                                 frames))
+          (set! i (+ i 1))
+          (set! x's (cdr x's))
+          (set! col (+ col 1))
+          (if (= col 7)
+            (set! col 0)
+            )
+          )
+        )
+      (set! row (+ row 1))
+      (set! col 0)
+      (set! x's X's)
+      (set! y's (cdr y's))
+      )
+    (gimp-image-set-selected-layers image (vector bg-layer))
+    (set! frame-layer (car (gimp-layer-new-from-drawable bg-layer image)))
+    (gimp-image-insert-layer image frame-layer 0 -1)
+    (gimp-layer-add-alpha frame-layer)
+    (gimp-selection-none image)
+    (gimp-drawable-edit-clear frame-layer)
+    (gimp-context-set-background border-color)
+    (sg-calendar-rect-select image x1 y1 (round (- x2 x1)) (round (- y2 y1)))
+    (gimp-selection-invert image)
+    (unless (= border 0)
+      (gimp-drawable-edit-fill  frame-layer FILL-BACKGROUND)
+      )
+    (map (lambda (x) (gimp-item-set-visible x FALSE)) visibles)
+    (map (lambda (x) (gimp-item-set-visible x FALSE)) cal-days)
+    (set! frame-layer (car (gimp-image-merge-visible-layers image EXPAND-AS-NECESSARY)))
+    (gimp-item-set-visible frame-layer FALSE)
+    (map (lambda (x) (gimp-item-set-visible x TRUE)) cal-days)
+    (set! dates-layer (car (gimp-image-merge-visible-layers image EXPAND-AS-NECESSARY)))
+    (gimp-layer-resize dates-layer
+                       (car (gimp-drawable-get-width frame-layer))
+                       (car (gimp-drawable-get-height frame-layer))  
+                       (- (car (gimp-drawable-get-offsets dates-layer)) (car (gimp-drawable-get-offsets frame-layer)))
+                       (- (cadr (gimp-drawable-get-offsets dates-layer)) (cadr (gimp-drawable-get-offsets frame-layer))))
+    (map (lambda (x) (gimp-item-set-visible x TRUE)) visibles)
+    (gimp-item-set-visible frame-layer TRUE)
+    (when (= show-title? TRUE)
+      (set! title-layer
+            (car (gimp-text-font image -1
+                                 (+ x1 (/ (- (- x2 x1) (car title-extents)) 2))
+                                 (+ y1 (/ (- title-band (cadr title-extents)) 2))
+                                 title-string 0 TRUE title-fontsize text-font)))
+      (gimp-item-set-name title-layer (string-append title-string " heading")))
+    (gimp-item-set-name dates-layer title-string)
+    (gimp-item-set-name frame-layer (vector-ref months month))
+    (gimp-context-set-background orig-bg)
+    (gimp-displays-flush)
+    (gimp-context-pop)
+    (sg-calendar-load-selection image orig-sel)
+    (gimp-image-remove-channel image orig-sel)
+    (gimp-image-remove-layer image bg-layer)
+    (gimp-image-set-selected-layers image (vector drawable))
+    (gimp-image-undo-group-end image)
+    (if (= show-title? TRUE)
+      (list dates-layer frame-layer title-layer)
+      (list dates-layer frame-layer))
+    )
+  )
+
+;; Public single-month entry point: render the month/year heading.
+(define (210-calendar-month image drawable lang month year show-title? sunday? letters-in-day layout text-font number-font fontsize% justify? border border-color gravity)
+  (210-calendar-month-internal image drawable lang month year sunday? letters-in-day layout
+                               text-font number-font fontsize% justify? border border-color gravity show-title?))
+
+(define (210-calendar-year orig-image orig-drawable
+                                    lang
+                                    year
+                                    num-cols
+                                    padding
+                                    show-year-title? sunday? letters-in-day layout text-font number-font fontsize% justify? border border-color gravity)
+  (define (algebraic-prog start end elements)
+    (let ((elements (inexact->exact elements))
+          (incr (if (zero? start)
+                    (/ end (- elements 1))
+                    (/ (- (/ end start) 1) (- elements 1)))))
+      (let loop ((cnt (- elements 1))
+                 (lis (if (zero? start) '(0) '(1)))
+                 )
+        (if (zero? cnt)
+            (if (zero? start)
+                (reverse lis)
+                (map * (reverse lis) (make-list elements start)))
+            (loop (- cnt 1) (cons (+ (car lis) incr) lis))))))
+
+  ;; Render directly in the original image. Keep the user's selection and
+  ;; intersect it with each month cell, following Calendar Month's copy/paste
+  ;; workflow. No temporary image or display is created.
+  (let* ((orig-x (car (gimp-drawable-get-offsets orig-drawable)))
+         (orig-y (cadr (gimp-drawable-get-offsets orig-drawable)))
+         (selection-empty? (= (car (gimp-selection-is-empty orig-image)) TRUE))
+         (orig-selection (car (gimp-selection-save orig-image)))
+         (mask-bounds (gimp-drawable-mask-intersect orig-drawable))
+         (region-x 0)
+         (region-y 0)
+         (width 0)
+         (height 0)
+         (num-cols (truncate num-cols))
+         (num-rows (ceiling (/ 12 num-cols)))
+         (w 0)
+         (h 0)
+         (w-sel 0)
+         (h-sel 0)
+         (row-height 0)
+         (grid-height 0)
+         (x 0)
+         (y 0)
+         (x-offsets '())
+         (y-offsets '())
+         (month 0)
+         (month-fontsize 6)
+         (month-title-band 0)
+         (month-title-y 0)
+         (extents '())
+         (year-title-string (number->string year))
+         (year-title-band 0)
+         (year-title-fontsize 6)
+         (year-title-extents '())
+         (year-title-layer 0)
+         )
+    (gimp-image-undo-group-start orig-image)
+
+    (when (not (= RGB (car (gimp-image-get-base-type orig-image))))
+      (gimp-image-convert-rgb orig-image))
+
+    ;; Use the selection/drawable intersection as the calendar's working area.
+    ;; mask-intersect coordinates are relative to the drawable.
+    (if selection-empty?
+        (begin
+          (set! region-x orig-x)
+          (set! region-y orig-y)
+          (set! width (car (gimp-drawable-get-width orig-drawable)))
+          (set! height (car (gimp-drawable-get-height orig-drawable))))
+        (begin
+          (set! region-x (+ orig-x (cadr mask-bounds)))
+          (set! region-y (+ orig-y (caddr mask-bounds)))
+          (set! width (cadddr mask-bounds))
+          (set! height (car (cddddr mask-bounds)))))
+
+    (set! w (floor (/ width num-cols)))
+    (set! h (floor (/ height num-rows)))
+    (set! w-sel (/ (- width (* width padding 0.01)) num-cols))
+
+    ;; Divide the available height into distinct month rows. Each row contains
+    ;; a title strip followed by its own grid area. Do not make the grid height
+    ;; equal to its width: that caused the rows to overlap vertically.
+    (if (= show-year-title? TRUE)
+        (set! year-title-band (max 1 (round (* height 0.09))))
+        (set! year-title-band 0))
+    (set! row-height (/ (- height year-title-band) num-rows))
+    (set! month-title-band (max 1 (round (* row-height 0.18))))
+    (set! grid-height (- row-height month-title-band))
+    (set! h-sel grid-height)
+    (set! month-fontsize
+          (apply min
+                 (map (lambda (month-name)
+                        (sg-calendar-calc-fontsize month-name text-font 80
+                                                   w-sel (* month-title-band 0.85)))
+                      (list-ref sg-calendar-months lang))))
+
+    ;; Give the optional year heading its own band above the month rows.
+    ;; It uses the same text-font as the month names and weekday labels.
+    (when (= show-year-title? TRUE)
+      (set! year-title-fontsize
+            (sg-calendar-calc-fontsize year-title-string text-font 85
+                                       width (* year-title-band 0.85)))
+      (set! year-title-extents
+            (gimp-text-get-extents-font year-title-string
+                                        year-title-fontsize text-font)))
+
+    ;; Grid top positions are spaced by the complete row height. The month
+    ;; title is drawn in the title strip immediately above each grid.
+    (set! y (+ year-title-band month-title-band))
+    (set! y-offsets
+          (map truncate
+               (algebraic-prog y
+                               (+ y (* (- num-rows 1) row-height))
+                               num-rows)))
+
+    ;; Render each month directly into the original image. Reload the original
+    ;; selection before each cell, then intersect it with that cell rectangle.
+    (while (pair? y-offsets)
+      (set! x-offsets (map truncate (algebraic-prog 0 (- width w-sel) num-cols)))
+      (while (and (pair? x-offsets) (< month 12))
+        (set! x (car x-offsets))
+        (set! y (car y-offsets))
+
+        (sg-calendar-load-selection orig-image orig-selection)
+        (gimp-context-push)
+        (gimp-context-set-feather FALSE)
+        (if selection-empty?
+            (gimp-image-select-rectangle orig-image CHANNEL-OP-REPLACE
+                                        (+ region-x x) (+ region-y y)
+                                        w-sel h-sel)
+            (gimp-image-select-rectangle orig-image CHANNEL-OP-INTERSECT
+                                        (+ region-x x) (+ region-y y)
+                                        w-sel h-sel))
+        (gimp-context-pop)
+
+        (unless (= (car (gimp-selection-is-empty orig-image)) TRUE)
+          (210-calendar-month-internal orig-image orig-drawable lang month year
+                                       sunday? letters-in-day layout text-font
+                                       number-font fontsize% justify? border
+                                       border-color gravity FALSE))
+
+        (set! extents
+              (gimp-text-get-extents-font
+               (list-ref (list-ref sg-calendar-months lang) month)
+               month-fontsize text-font))
+        (set! month-title-y
+              (+ region-y y (- month-title-band)
+                 (/ (- month-title-band (cadr extents)) 2)))
+        (set! year-title-layer
+              (car (gimp-text-font orig-image -1
+                                   (+ region-x x
+                                      (/ (- w-sel (car extents)) 2))
+                                   month-title-y
+                                   (list-ref (list-ref sg-calendar-months lang) month)
+                                   0 TRUE month-fontsize text-font)))
+
+        (set! x-offsets (cdr x-offsets))
+        (set! month (+ month 1)))
+      (set! y-offsets (cdr y-offsets)))
+
+    ;; Add the optional year heading above the twelve-month grid.
+    (when (= show-year-title? TRUE)
+      (set! year-title-layer
+            (car (gimp-text-font orig-image -1
+                                 (+ region-x
+                                    (/ (- width (car year-title-extents)) 2))
+                                 (+ region-y
+                                    (/ (- year-title-band
+                                          (cadr year-title-extents)) 2))
+                                 year-title-string 0 TRUE
+                                 year-title-fontsize text-font)))
+      (gimp-item-set-name year-title-layer
+                          (string-append year-title-string " heading")))
+
+    ;; Restore the exact selection the user had before running the script.
+    (sg-calendar-load-selection orig-image orig-selection)
+    (gimp-image-remove-channel orig-image orig-selection)
+    (gimp-image-set-selected-layers orig-image (vector orig-drawable))
+    (gimp-image-undo-group-end orig-image)
+    (gimp-displays-flush)
+    )
+  )
+
+(script-fu-register "210-calendar-month"
+  "Calendar Month..."
+  "Generate a calendar overlay for current layer"
+  "Saul Goode"
+  "Saul Goode"
+  "10/26/09, updated Jan 2012"
+  "*"
+  SF-IMAGE    "Image"    -1
+  SF-DRAWABLE "Drawable"  -1
+  SF-OPTION "Calendar language" sg-calendar-languages
+  SF-OPTION "Month" (car sg-calendar-months)
+  SF-ADJUSTMENT "Year\nAbove 2050 if error, add or remove 1 year, run\nthen re-run with the year you wanted" '( 2027 1753 2099 1 10 0 0 )
+  SF-TOGGLE "Add the Month Year on top" TRUE
+  SF-TOGGLE "<- Check if Sunday is the first day of the week" FALSE
+  SF-OPTION "Day naming format (1, 2 or 3 letters)" '("S M T ..." "Su Mo Tu ..." "Sun Mon Tue ...")
+  SF-OPTION "Date Grid layout (6 rows or 5 rows)" '( "Allow 6-week span" "Force 6-week span" "Wrap Week 6 to Week 1" "Wrap Week 6 to Week 5")
+  SF-FONT "Text font (for days names)" "Sans" 
+  SF-FONT "Number font (for the dates)" "Sans" 
+  SF-ADJUSTMENT "Font Size (% of maximum space in a cell)" '( 60 0 100 1 10 0 0)
+  SF-TOGGLE "Right Justify: Affect/align numbers with one digit only" TRUE
+  SF-ADJUSTMENT "Grid border width (0 = No grid)" '( 1 0 10 1 1 0 0 )
+  SF-COLOR "Grid border color" '(256 256 256)
+  SF-OPTION "Date Position in a cell" '("top-left" "top-center" "top-right" "left-center" "center" "right-center" "bottom-left" "bottom-center" "bottom-right" "center")
+  )
+(script-fu-menu-register "210-calendar-month" "<Image>/Filters/Render/Calendar")
+
+
+(script-fu-register "210-calendar-year"
+  "Calendar Year..."
+  "Generate a calendar for current layer"
+  "Saul Goode"
+  "Saul Goode"
+  "Dec 2010, updated Jan 2012"
+  "*"
+  SF-IMAGE    "Image"    -1
+  SF-DRAWABLE "Drawable"  -1
+  SF-OPTION "Calendar language" sg-calendar-languages
+  SF-ADJUSTMENT "Year:\nAbove 2050 if error, add or remove 1 year, run\nthen re-run with the year you wanted" '( 2027 1753 2099 1 10 0 0 )
+  SF-ADJUSTMENT "Columns (do NOT use 12)" '( 4 1 12 1 10 0 0 ) ; 12 columns is needed for calculation, but if user use it > throw an error /: division by zero
+  SF-ADJUSTMENT "Padding (% space/banner between rows):\nMake the months' names bigger\nbut the months' grids become smaller" '( 14 0 80 1 10 0 0 )
+  SF-TOGGLE "Add the year on the top" TRUE
+  SF-TOGGLE "<- Check if Sunday is the first day of the week" FALSE
+  SF-OPTION "Day naming format (1, 2 or 3 letters)" '("S M T ..." "Su Mo Tu ..." "Sun Mon Tue ...")
+  SF-OPTION "Date Grid layout (6 rows or 5 rows)" '( "Allow 6-week span" "Force 6-week span" "Wrap Week 6 to Week 1" "Wrap Week 6 to Week 5")
+  SF-FONT "Text font (for days and months names)" "Sans" 
+  SF-FONT "Number font (for the dates)" "Sans" 
+  SF-ADJUSTMENT "Font Size (% of maximum space in a cell)" '( 60 0 100 1 10 0 0)
+  SF-TOGGLE "Right Justify: Affect/align numbers with one digit only" TRUE
+  SF-ADJUSTMENT "Grid border width (0 = No grid)" '( 1 0 10 1 1 0 0 )
+  SF-COLOR "Grid border color" '(256 256 256)
+  SF-OPTION "Date Position in a cell" '("top-left" "top-center" "top-right" "left-center" "center" "right-center" "bottom-left" "bottom-center" "bottom-right" "center")
+  )
+(script-fu-menu-register "210-calendar-year" "<Image>/Filters/Render/Calendar")
