@@ -1,11 +1,23 @@
 ; 2026/12/07 > calendar-gimp3.scm adapted for GIMP 3 by PixLab (Patrice Laborda)
-; Checked & corrected
-; Inventoried all 51 distinct GIMP procedure calls used by the script.
-; Checked the GIMP 3 procedure names, argument counts, changed argument orders, and return-value handling.
-; Replaced both old fill constants with the GIMP 3 enum names: FILL-TRANSPARENT and FILL-BACKGROUND. 
-; Corrected gimp-layer-new to GIMP 3's argument order: image, name, width, height, type, opacity, mode. 
-; Checked the layer insertion, selected-layer, text, selection, and named-buffer procedure changes against the GIMP 3 references. 
-; Removed the unsupported progress calls and updated the legacy registration placeholders to -1.
+;
+; GIMP 3.2.8 compatibility port (originally written for GIMP 2.10).
+;
+; - Updated deprecated GIMP PDB procedure names to their GIMP 3 equivalents.
+; - Updated layer, drawable, image, text, font and selection API calls.
+; - Adapted active-layer and layer-list handling to GIMP 3 return values.
+; - Updated font handling and text rendering for GIMP 3.
+; - Replaced obsolete constants and unsupported Scheme functions.
+; - Removed obsolete progress-update calls.
+; - Added optional "Add the Month Year on top" checkbox in Month mode.
+; - Added optional "Add the year on the top" checkbox in Year mode.
+; - Added configurable year and month headings using the selected text font.
+; - Improved heading sizing, positioning and spacing to prevent overlap.
+; - Reworked Year layout to prevent month grids from overlapping.
+; - Updated Year mode to render directly into the original image.
+; - Preserved the user's selection and restored it after rendering.
+; - Updated the script installation path for GIMP 3.
+; - Preserved the original calendar options and Month mode functionality.
+
 ;==================================================
 ; sg-calendar-from-210.scm
 ; Last modification by PixLab
