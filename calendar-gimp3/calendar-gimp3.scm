@@ -99,122 +99,156 @@
   (gimp-context-pop)
 )
 
-(define sg-calendar-languages '("English" "German" "Italian" "Spanish" "French" "Hungarian" "Polish" "Ukrainian"    
-                                "Serbian latin" "Serbian cyrilic" "Croatian"  "Slovenian" 
-                                "Macedonian"    "Swedish"  "Russian"  "Catalan") )
 
-(define sg-calendar-months '( ("January"     "February"     "March"       "April" 
-                               "May"         "June"         "July"        "August" 
-                               "September"   "October"      "November"    "December" )
-                  ; German   
-                              ("Januar"      "Februar"      "März"        "April" 
-                               "Mai"         "Juni"         "Juli"        "August" 
-                               "September"   "Oktober"      "November"    "Dezember" )
-                  ; Italian
-                              ("Gennaio"     "Febbraio"     "Marzo"       "Aprile" 
-                               "Maggio"      "Giugno"       "Luglio"      "Agosto" 
-                               "Settembre"   "Ottobre"      "Novembre"    "Dicembre" )
-                  ; Spanish
-                              ("Enero"       "Febrero"      "Marzo"       "Abril" 
-                               "Mayo"        "Junio"        "Julio"       "Agosto" 
-                               "Septiembre"  "Octubre"      "Noviembre"   "Diciembre" ) 
-                  ; French                               
-                              ("Janvier"     "Février"      "Mars"        "Avril" 
-                               "Mai"         "Juin"         "Juillet"     "Août" 
-                               "Septembre"   "Octobre"      "Novembre"    "Décembre")
-                  ; Hungarian
-                              ("Január"      "Február"      "Március"     "Április" 
-                               "Május"       "Június"       "Július"      "Augusztus" 
-                               "Szeptember"  "Október"      "November"    "December" ) 
-                  ; Polish
-                              ("Stycze"      "Luty"         "Marzec"      "Kwiecie" 
-                               "Maj"         "Czerwiec"     "Lipiec"      "Sierpie" 
-                               "Wrzesie"     "Padziernik"   "Listopad"    "Grudzie" )                              
-                  ; Ukrainian
-                              ("Січень"      "Лютий"       "Березень"    "Квітень" 
-                               "Травень"     "Червень"     "Липень"      "Серпень" 
-                               "Вересень"    "Жовтень"     "Листопад"    "Грудень" )
-                  ; Serbian Latin
-                              ("Januar"      "Februar"      "Mart"        "April"
-                             "Maj"           "Jun"          "Jul"         "Avgust"
-                             "Septembar"     "Oktobar"      "Novembar"    "Decembar")                             
-                 ; Serbian cyrilic
-                              ("Јануар"      "Фебруар"      "Март"        "Април"
-                               "Мај"         "Јун"          "Јул"         "Август"
-                               "Септембар"   "Октобар"      "Новембар"    "Децембар")   
-                 ; Croatian
-                              ("Siječanj"      "Veljača"      "Ožujak"      "Travanj"
-                               "Svibanj"       "Lipanj"       "Srpanj"      "Kolovoz"
-                               "Rujan"         "Listopad"     "Studeni"     "Prosinac")  
-                 ; Slovenian
-                              ("Januar"        "Februar"      "Marec"       "April"
-                               "Maj"           "Junij"        "Julij"       "Avgust"
-                               "September"     "Oktober"      "November"    "December")   
-                 ; Macedonian
-                              ("Коложег"       "Сечко"        "Цутар"       "Тревен"
-                               "Косар"         "Жетвар"       "Златец"      "Житар"
-                               "Гроздобер"     "Листопад"     "Студен"      "Снежник") 
-                 ; Swedish
-                              ("Januari"       "Februari"     "Mars"        "April" 
-                               "Maj"           "Juni"         "Juli"        "Augusti" 
-                               "September"     "Oktober"      "November"    "December")   
-                 ; Russian
-                             ("Январь"        "Февраль"      "Март"        "Апрель" 
-                              "Май"           "Июнь"         "Июль"        "Август" 
-                              "Сентябрь"      "Октябрь"      "Ноябрь"      "Декабрь")
-                 ; Catalan
-                            ("Gener"         "Febrer"       "Març"        "Abril" 
-                             "Maig"          "Juny"         "Juliol"      "Agost" 
-                             "Setembre"      "Octubre"      "Novembre"    "Desembre")
-                             
-                              ))
-(define sg-calendar-weekdays '( ("Monday"       "Tuesday"    "Wednesday"   "Thursday" 
-                                 "Friday"       "Saturday"   "Sunday" )
+(define sg-calendar-languages '("English" "Deutsch" "Italiano" "Español" "Français" "Magyar" "Polski" "Українська"
+                                "Srpski (latinica)" "Српски (ћирилица)" "Hrvatski" "Slovenščina"
+                                "Македонски" "Svenska" "Русский" "Català"
+                                "Português" "Nederlands" "日本語" "繁體中文（台灣）"))
+
+(define sg-calendar-months '(
+                  ; English
+                              ("January"      "February"     "March"       "April"
+                               "May"          "June"         "July"        "August"
+                               "September"    "October"      "November"    "December")
                   ; German
-                                ("Montag"       "Dienstag"   "Mittwoch"    "Donnerstag" 
-                                 "Freitag"      "Samstag"    "Sonntag" )
+                              ("Januar"       "Februar"      "März"        "April"
+                               "Mai"          "Juni"         "Juli"        "August"
+                               "September"    "Oktober"      "November"    "Dezember")
                   ; Italian
-                                ("Lunedi"       "Martedi"    "Mercoledi"   "Giovedi" 
-                                 "Venerdi"      "Sabato"     "Domenica" )
+                              ("Gennaio"      "Febbraio"     "Marzo"       "Aprile"
+                               "Maggio"       "Giugno"       "Luglio"      "Agosto"
+                               "Settembre"    "Ottobre"      "Novembre"    "Dicembre")
                   ; Spanish
-                                ("Lunes"        "Martes"     "Miercoles"   "Jueves" 
-                                 "Viernes"      "Sabado"     "Domingo" ) 
+                              ("Enero"        "Febrero"      "Marzo"       "Abril"
+                               "Mayo"         "Junio"        "Julio"       "Agosto"
+                               "Septiembre"   "Octubre"      "Noviembre"   "Diciembre")
                   ; French
-                                ("Lundi"        "Mardi"      "Mercredi"    "Jeudi" 
-                                 "Vendredi"     "Samedi"     "Dimanche" ) 
+                              ("Janvier"      "Février"      "Mars"        "Avril"
+                               "Mai"          "Juin"         "Juillet"     "Août"
+                               "Septembre"    "Octobre"      "Novembre"    "Décembre")
                   ; Hungarian
-                                ("vasárnap"     "hétfő"      "kedd"        "szerda" 
-                                 "csütörtök"    "péntek"     "szombat" ) 
+                              ("Január"       "Február"      "Március"     "Április"
+                               "Május"        "Június"       "Július"      "Augusztus"
+                               "Szeptember"   "Október"      "November"    "December")
                   ; Polish
-                                ("Poniedziałek" "Wtorek"     "Środa"       "Czwartek" 
-                                 "Piątek"       "Sobota"     "Niedziela" )
-                 ; Ukrainian
-                                ("Понеділок"    "Вівторок"    "Середа"    "Четвер" 
-                                 "П'ятниця"     "Субота"      "Неділя" )   
-                 ; Serbian latin
-                                ("Ponedeljak"    "Utorak"       "Sreda"   "Četvrtak" 
-                                 "Petak"         "Subota"       "Nedelja") 
-                 ; Serbian Cyrillic
-                                ("Понедељак"     "Уторак"       "Среда"   "Четвртак"
-                                 "Петак"         "Субота"       "Недеља") 
-                 ; Croatian     
-                                ("Ponedjeljak"   "Utorak"       "Srijeda"   "Četvrtak" 
-                                 "Petak"         "Subota"       "Nedjelja")
-                 ; Slovenian    
-                                ("Ponedeljek"    "Torek"        "Sreda"     "Četrtek" 
-                                 "Petek"         "Sobota"       "Nedelja")  
-                 ; Macedonian  
-                                ("Понеделник"    "Вторник"      "Среда"    "Четврток"
-                                 "Петок"         "Сабота"       "Недела") 
-                 ; Swedish
-                                ("Måndag"        "Tisdag"       "Onsdag"    "Torsdag"
-                                 "Fredag"        "Lördag"       "Söndag")   
-                 ; Russian 
-                                ("Понедельник"   "Вторник"      "Среда"     "Четверг"
-                                 "Пятница"       "Суббота"      "Воскресенье") 
-                 ; Catalan 
-                                ("Dilluns"       "Dimarts"      "Dimecres"   "Dijous"
-                                 "Divendres"     "Dissabte"     "Diumenge")   
+                              ("Styczeń"      "Luty"         "Marzec"      "Kwiecień"
+                               "Maj"          "Czerwiec"     "Lipiec"      "Sierpień"
+                               "Wrzesień"     "Październik"  "Listopad"    "Grudzień")
+                  ; Ukrainian
+                              ("Січень"       "Лютий"        "Березень"    "Квітень"
+                               "Травень"      "Червень"      "Липень"      "Серпень"
+                               "Вересень"     "Жовтень"      "Листопад"    "Грудень")
+                  ; Serbian Latin
+                              ("Januar"       "Februar"      "Mart"        "April"
+                               "Maj"          "Jun"          "Jul"         "Avgust"
+                               "Septembar"    "Oktobar"      "Novembar"    "Decembar")
+                  ; Serbian Cyrillic
+                              ("Јануар"       "Фебруар"     "Март"        "Април"
+                               "Мај"          "Јун"         "Јул"         "Август"
+                               "Септембар"    "Октобар"     "Новембар"    "Децембар")
+                  ; Croatian
+                              ("Siječanj"     "Veljača"      "Ožujak"      "Travanj"
+                               "Svibanj"      "Lipanj"       "Srpanj"      "Kolovoz"
+                               "Rujan"        "Listopad"     "Studeni"     "Prosinac")
+                  ; Slovenian
+                              ("Januar"       "Februar"      "Marec"       "April"
+                               "Maj"          "Junij"        "Julij"       "Avgust"
+                               "September"    "Oktober"      "November"    "December")
+                  ; Macedonian
+                              ("Коложег"      "Сечко"        "Цутар"       "Тревен"
+                               "Косар"        "Жетвар"       "Златец"      "Житар"
+                               "Гроздобер"    "Листопад"     "Студен"      "Снежник")
+                  ; Swedish
+                              ("Januari"      "Februari"     "Mars"        "April"
+                               "Maj"          "Juni"         "Juli"        "Augusti"
+                               "September"    "Oktober"      "November"    "December")
+                  ; Russian
+                              ("Январь"       "Февраль"      "Март"        "Апрель"
+                               "Май"          "Июнь"         "Июль"        "Август"
+                               "Сентябрь"     "Октябрь"      "Ноябрь"      "Декабрь")
+                  ; Catalan
+                              ("Gener"        "Febrer"       "Març"        "Abril"
+                               "Maig"         "Juny"         "Juliol"      "Agost"
+                               "Setembre"     "Octubre"      "Novembre"    "Desembre")
+                  ; Portuguese
+                              ("Janeiro"      "Fevereiro"    "Março"       "Abril"
+                               "Maio"         "Junho"        "Julho"       "Agosto"
+                               "Setembro"     "Outubro"      "Novembro"    "Dezembro")
+                  ; Dutch
+                              ("Januari"      "Februari"     "Maart"       "April"
+                               "Mei"          "Juni"         "Juli"        "Augustus"
+                               "September"    "Oktober"      "November"    "December")
+                  ; Japanese
+                              ("1月"          "2月"          "3月"         "4月"
+                               "5月"          "6月"          "7月"         "8月"
+                               "9月"          "10月"         "11月"        "12月")
+                  ; Traditional Chinese (Taiwan)
+                              ("一月"         "二月"         "三月"        "四月"
+                               "五月"         "六月"         "七月"        "八月"
+                               "九月"         "十月"         "十一月"      "十二月")
+                              ))
+
+(define sg-calendar-weekdays '(
+                  ; English
+                                ("Monday"       "Tuesday"     "Wednesday"   "Thursday"
+                                 "Friday"       "Saturday"    "Sunday")
+                  ; German
+                                ("Montag"       "Dienstag"    "Mittwoch"    "Donnerstag"
+                                 "Freitag"      "Samstag"     "Sonntag")
+                  ; Italian
+                                ("Lunedì"       "Martedì"     "Mercoledì"   "Giovedì"
+                                 "Venerdì"      "Sabato"      "Domenica")
+                  ; Spanish
+                                ("Lunes"        "Martes"      "Miércoles"   "Jueves"
+                                 "Viernes"      "Sábado"      "Domingo")
+                  ; French
+                                ("Lundi"        "Mardi"       "Mercredi"    "Jeudi"
+                                 "Vendredi"     "Samedi"      "Dimanche")
+                  ; Hungarian
+                                ("hétfő"        "kedd"        "szerda"      "csütörtök"
+                                 "péntek"       "szombat"     "vasárnap")
+                  ; Polish
+                                ("Poniedziałek" "Wtorek"      "Środa"       "Czwartek"
+                                 "Piątek"       "Sobota"      "Niedziela")
+                  ; Ukrainian
+                                ("Понеділок"    "Вівторок"    "Середа"      "Четвер"
+                                 "П'ятниця"     "Субота"      "Неділя")
+                  ; Serbian Latin
+                                ("Ponedeljak"   "Utorak"      "Sreda"       "Četvrtak"
+                                 "Petak"        "Subota"      "Nedelja")
+                  ; Serbian Cyrillic
+                                ("Понедељак"    "Уторак"      "Среда"       "Четвртак"
+                                 "Петак"        "Субота"      "Недеља")
+                  ; Croatian
+                                ("Ponedjeljak"  "Utorak"      "Srijeda"     "Četvrtak"
+                                 "Petak"        "Subota"      "Nedjelja")
+                  ; Slovenian
+                                ("Ponedeljek"   "Torek"       "Sreda"       "Četrtek"
+                                 "Petek"        "Sobota"      "Nedelja")
+                  ; Macedonian
+                                ("Понеделник"   "Вторник"     "Среда"       "Четврток"
+                                 "Петок"        "Сабота"      "Недела")
+                  ; Swedish
+                                ("Måndag"       "Tisdag"      "Onsdag"      "Torsdag"
+                                 "Fredag"       "Lördag"      "Söndag")
+                  ; Russian
+                                ("Понедельник"  "Вторник"     "Среда"       "Четверг"
+                                 "Пятница"      "Суббота"     "Воскресенье")
+                  ; Catalan
+                                ("Dilluns"      "Dimarts"     "Dimecres"    "Dijous"
+                                 "Divendres"    "Dissabte"    "Diumenge")
+                  ; Portuguese
+                                ("Segunda-feira" "Terça-feira" "Quarta-feira" "Quinta-feira"
+                                 "Sexta-feira"   "Sábado"      "Domingo")
+                  ; Dutch
+                                ("Maandag"      "Dinsdag"     "Woensdag"    "Donderdag"
+                                 "Vrijdag"      "Zaterdag"    "Zondag")
+                  ; Japanese
+                                ("月曜日"       "火曜日"      "水曜日"      "木曜日"
+                                 "金曜日"       "土曜日"      "日曜日")
+                  ; Traditional Chinese (Taiwan)
+                                ("星期一"       "星期二"      "星期三"      "星期四"
+                                 "星期五"       "星期六"      "星期日")
                                 ))
 
 ;; Perform a crude search for the largest font that will fit within

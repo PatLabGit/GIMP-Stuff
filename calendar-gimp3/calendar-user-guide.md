@@ -28,7 +28,7 @@ Creates a calendar for one selected month.
 
 | Option | Description |
 |---|---|
-| **Calendar language** | Select the language used for month names and weekday names. Available languages: English, German, Italian, Spanish, French, Hungarian, Polish, Ukrainian, Serbian Latin, Serbian Cyrillic, Croatian, Slovenian, Macedonian, Swedish, Russian and Catalan. |
+| **Calendar language** | Select the language used for month names and weekday names. Available languages: English, Deutsch, Italiano, Español, Français, Magyar, Polski, Українська, Srpski (latinica), Српски (ћирилица), Hrvatski, Slovenščina, Македонски, Svenska, Русский, Català, Português, Nederlands, 日本語, 繁體中文（台灣 ) |
 | **Month** | Choose the month to generate. |
 | **Year** | Enter the calendar year. Supported range: 1753–2099. |
 | **Add the Month Year on top** | Adds the month name and year above the calendar. Uncheck it to remove this heading. |
