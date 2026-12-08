@@ -65,6 +65,7 @@ Creates a complete calendar containing all twelve months.
 |---|---|
 | **Calendar language** | Select the language used for month names and weekday names. |
 | **Year** | Enter the calendar year. Supported range: 1753–2099. |
+
 | **Columns** | Choose how many month columns to display. The default is 4. Do not use 12. |
 | **Padding (% space/banner between rows)** | Adjust the space allocated around the month names and between calendar rows. More padding gives the month names more room, but makes the calendar grids smaller. |
 | **Add the year on the top** | Adds the year as a heading above the complete calendar. Uncheck it to remove the heading. |
@@ -98,6 +99,49 @@ Experiment with this setting to find the best balance for your image.
 
 ---
 
+## Calendar Year: choosing a range of months (added 24h later)
+
+You can generate a full year or only a few months.
+
+Menu: **Filters > Render > Calendar > Calendar Year**
+
+### Options
+
+| Option | What it does |
+|---|---|
+| **Year** | Year of the first month in your calendar |
+| **Start month:** | First month to generate |
+| **End month:** | Last month to generate (included) |
+| **Columns** | Number of months side by side |
+
+By default, Start month is January and End month is December, which gives a full year. In the End month list, December appears first.
+
+### Ranges across two years
+
+If the end month comes before the start month, the calendar continues into the next year.
+
+Example: **Year** 2027, **Start month** November, **End month** April gives:
+
+- November and December 2027
+- January to April 2028
+
+With **Add the year on the top** checked, the heading reads **2027 - 2028**.
+
+To generate a single month with this tool, pick the same month as start and end.
+
+### Suggested column settings
+
+| Months | Columns | Layout (columns × rows) |
+|---|---|---|
+| 3 | 3 | 3 × 1 |
+| 4 | 2 | 2 × 2 |
+| 6 | 3 | 3 × 2 |
+| 12 | 4 | 4 × 3 |
+
+The grids stretch to fill the available space. A wide image or selection suits a single row, and a tall one suits a single column. If you ask for more columns than there are months, the script uses one column per month.
+
+---
+
 # 3. Date Grid Layout — Both Modes
 
 There are four available layouts:
@@ -124,5 +168,10 @@ These options let you control the appearance and arrangement of the calendar gri
 ## Important note about years above 2050
 
 If the script reports an error when generating a year above 2050, add or subtract one year, run the script, and then run it again with the year you originally wanted.
+
+### Troubleshooting
+
+- **The dialog shows odd values after updating the script:** click **Reset**.
+- **The calendar appears based on the wrong layer:** click the layer you want in the **Layers** tab before running the script. This matters if a channel or layer mask was active.
 
 Enjoy creating your calendars!

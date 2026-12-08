@@ -17,6 +17,29 @@
 ; - Preserved the user's selection and restored it after rendering.
 ; - Updated the script installation path for GIMP 3.
 ; - Preserved the original calendar options and Month mode functionality.
+; - Added "Start month" and "End month" in Year mode. If the end month is
+;   before the start month, the calendar continues into the next year.
+; - Fixed division by zero in Year mode with a single row or column.
+; - Fixed "floating selection belongs to a layer mask or channel" error when
+;   a channel or layer mask is active instead of a layer.
+;
+; 2026/12/08 > Added features and fixes
+;
+; New in Calendar Year:
+; - "Start month:" and "End month:" options, to generate only some months.
+; - Ranges can cross into the next year (e.g. November to April).
+;   "Year" is then the year of the start month.
+; - The year heading shows both years in that case (e.g. "2027 - 2028").
+; - The grid adapts to the number of months selected.
+; - A single column is centered horizontally.
+; - "End month:" lists December first, so the default is still a full year.
+;
+; Fixes:
+; - Calendar Year: no more division by zero with a single row or column,
+;   so 12 columns can now be used.
+; - Calendar Month and Year: no more "floating selection belongs to a layer
+;   mask or channel" error. If a mask or channel is active, the script uses
+;   the mask's layer, the selected layer, or else the bottom layer.
 
 ;==================================================
 ; sg-calendar-from-210.scm
@@ -99,6 +122,21 @@
   (gimp-context-pop)
 )
 
+
+;; The calendar can only be built on a layer. If a layer mask or a channel is
+;; active, use the layer owning the mask, else the selected layer, else the
+;; bottom layer of the image.
+(define (sg-calendar-pick-layer image drawable)
+  (cond
+    ((= (car (gimp-item-id-is-layer drawable)) TRUE) drawable)
+    ((= (car (gimp-item-id-is-layer-mask drawable)) TRUE)
+     (car (gimp-layer-from-mask drawable)))
+    (else
+     (let ((selected (vector->list (car (gimp-image-get-selected-layers image))))
+           (all (vector->list (car (gimp-image-get-layers image)))))
+       (if (pair? selected)
+           (car selected)
+           (car (reverse all)))))))
 
 (define sg-calendar-languages '("English" "Deutsch" "Italiano" "Español" "Français" "Magyar" "Polski" "Українська"
                                 "Srpski (latinica)" "Српски (ћирилица)" "Hrvatski" "Slovenščina"
@@ -726,28 +764,35 @@
 
 ;; Public single-month entry point: render the month/year heading.
 (define (210-calendar-month image drawable lang month year show-title? sunday? letters-in-day layout text-font number-font fontsize% justify? border border-color gravity)
-  (210-calendar-month-internal image drawable lang month year sunday? letters-in-day layout
+  (210-calendar-month-internal image (sg-calendar-pick-layer image drawable)
+                               lang month year sunday? letters-in-day layout
                                text-font number-font fontsize% justify? border border-color gravity show-title?))
 
 (define (210-calendar-year orig-image orig-drawable
                                     lang
                                     year
+                                    start-month
+                                    end-choice
                                     num-cols
                                     padding
                                     show-year-title? sunday? letters-in-day layout text-font number-font fontsize% justify? border border-color gravity)
   (define (algebraic-prog start end elements)
-    (let ((elements (inexact->exact elements))
-          (incr (if (zero? start)
-                    (/ end (- elements 1))
-                    (/ (- (/ end start) 1) (- elements 1)))))
-      (let loop ((cnt (- elements 1))
-                 (lis (if (zero? start) '(0) '(1)))
-                 )
-        (if (zero? cnt)
-            (if (zero? start)
-                (reverse lis)
-                (map * (reverse lis) (make-list elements start)))
-            (loop (- cnt 1) (cons (+ (car lis) incr) lis))))))
+    (if (= elements 1)
+        (list start) ; a single row or column: nothing to distribute
+        (let ((elements (inexact->exact elements))
+              (incr (if (zero? start)
+                        (/ end (- elements 1))
+                        (/ (- (/ end start) 1) (- elements 1)))))
+          (let loop ((cnt (- elements 1))
+                     (lis (if (zero? start) '(0) '(1)))
+                     )
+            (if (zero? cnt)
+                (if (zero? start)
+                    (reverse lis)
+                    (map * (reverse lis) (make-list elements start)))
+                (loop (- cnt 1) (cons (+ (car lis) incr) lis)))))))
+
+  (set! orig-drawable (sg-calendar-pick-layer orig-image orig-drawable))
 
   ;; Render directly in the original image. Keep the user's selection and
   ;; intersect it with each month cell, following Calendar Month's copy/paste
@@ -761,8 +806,11 @@
          (region-y 0)
          (width 0)
          (height 0)
-         (num-cols (truncate num-cols))
-         (num-rows (ceiling (/ 12 num-cols)))
+         ;; The "End month" list starts with December, so that it is the default.
+         (end-month (modulo (+ end-choice 11) 12))
+         (month-count (+ (modulo (- end-month start-month) 12) 1))
+         (num-cols (min (truncate num-cols) month-count))
+         (num-rows (ceiling (/ month-count num-cols)))
          (w 0)
          (h 0)
          (w-sel 0)
@@ -774,11 +822,16 @@
          (x-offsets '())
          (y-offsets '())
          (month 0)
+         (month-index 0)
+         (month-year 0)
          (month-fontsize 6)
          (month-title-band 0)
          (month-title-y 0)
          (extents '())
-         (year-title-string (number->string year))
+         (year-title-string
+          (if (< end-month start-month)
+              (string-append (number->string year) " - " (number->string (+ year 1)))
+              (number->string year)))
          (year-title-band 0)
          (year-title-fontsize 6)
          (year-title-extents '())
@@ -846,10 +899,16 @@
     ;; Render each month directly into the original image. Reload the original
     ;; selection before each cell, then intersect it with that cell rectangle.
     (while (pair? y-offsets)
-      (set! x-offsets (map truncate (algebraic-prog 0 (- width w-sel) num-cols)))
-      (while (and (pair? x-offsets) (< month 12))
+      (set! x-offsets
+            (if (= num-cols 1)
+                (list (truncate (/ (- width w-sel) 2))) ; center a single column
+                (map truncate (algebraic-prog 0 (- width w-sel) num-cols))))
+      (while (and (pair? x-offsets) (< month month-count))
         (set! x (car x-offsets))
         (set! y (car y-offsets))
+        ;; Calendar month (0-11) and year of this cell
+        (set! month-index (modulo (+ start-month month) 12))
+        (set! month-year (+ year (quotient (+ start-month month) 12)))
 
         (sg-calendar-load-selection orig-image orig-selection)
         (gimp-context-push)
@@ -864,14 +923,14 @@
         (gimp-context-pop)
 
         (unless (= (car (gimp-selection-is-empty orig-image)) TRUE)
-          (210-calendar-month-internal orig-image orig-drawable lang month year
+          (210-calendar-month-internal orig-image orig-drawable lang month-index month-year
                                        sunday? letters-in-day layout text-font
                                        number-font fontsize% justify? border
                                        border-color gravity FALSE))
 
         (set! extents
               (gimp-text-get-extents-font
-               (list-ref (list-ref sg-calendar-months lang) month)
+               (list-ref (list-ref sg-calendar-months lang) month-index)
                month-fontsize text-font))
         (set! month-title-y
               (+ region-y y (- month-title-band)
@@ -881,7 +940,7 @@
                                    (+ region-x x
                                       (/ (- w-sel (car extents)) 2))
                                    month-title-y
-                                   (list-ref (list-ref sg-calendar-months lang) month)
+                                   (list-ref (list-ref sg-calendar-months lang) month-index)
                                    0 TRUE month-fontsize text-font)))
 
         (set! x-offsets (cdr x-offsets))
@@ -912,7 +971,7 @@
   )
 
 (script-fu-register "210-calendar-month"
-  "Calendar Month..."
+  "Calendar Month"
   "Generate a calendar overlay for current layer"
   "Saul Goode"
   "Saul Goode"
@@ -939,7 +998,7 @@
 
 
 (script-fu-register "210-calendar-year"
-  "Calendar Year..."
+  "Calendar Year"
   "Generate a calendar for current layer"
   "Saul Goode"
   "Saul Goode"
@@ -949,7 +1008,9 @@
   SF-DRAWABLE "Drawable"  -1
   SF-OPTION "Calendar language" sg-calendar-languages
   SF-ADJUSTMENT "Year:\nAbove 2050 if error, add or remove 1 year, run\nthen re-run with the year you wanted" '( 2027 1753 2099 1 10 0 0 )
-  SF-ADJUSTMENT "Columns (do NOT use 12)" '( 4 1 12 1 10 0 0 ) ; 12 columns is needed for calculation, but if user use it > throw an error /: division by zero
+  SF-OPTION "Start month:" (car sg-calendar-months)
+  SF-OPTION "End month:" (cons "December" (reverse (cdr (reverse (car sg-calendar-months)))))
+  SF-ADJUSTMENT "Columns" '( 4 1 12 1 10 0 0 )
   SF-ADJUSTMENT "Padding (% space/banner between rows):\nMake the months' names bigger\nbut the months' grids become smaller" '( 14 0 80 1 10 0 0 )
   SF-TOGGLE "Add the year on the top" TRUE
   SF-TOGGLE "<- Check if Sunday is the first day of the week" FALSE
