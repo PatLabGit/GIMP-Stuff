@@ -22,6 +22,8 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 ### 📅 Calendars
 
 The calendar scripts have been updated for **GIMP 3.2.8**.
+The calendars can be generated in multiple languages (15 languages).
+You can also set the first day of the week to either **Sunday or Monday**.
 
 **[Calendars All-in-One](./calendars-all-in-one/)**: The main calendar project and the actively maintained version.
 
