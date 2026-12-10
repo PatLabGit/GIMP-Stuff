@@ -22,8 +22,8 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 ### 📅 Calendars
 
 > The calendars can be generated in multiple languages (15 languages).
- > You can also set the first day of the week to either **Sunday or Monday**.
-> For the yearly calendar, you can choose which months to include, even across two consecutive years.
+You can also set the first day of the week to either **Sunday or Monday**.
+For the yearly calendar, you can choose which months to include, even across two consecutive years.
 
 `calendars-all-in-one` brings all calendars functionality together in one place, making it the recommended version to use.
 
