@@ -17,7 +17,7 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 ### 🛠️ Utility tools
 
 - **[Guides Grid](./guides-grid-gimp3/)**: GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
-- **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export images from GIMP.
+- **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export ALL opened images at once! Especially useful after a slice, and 100s opened images.
 
 ### 📅 Calendars
 
