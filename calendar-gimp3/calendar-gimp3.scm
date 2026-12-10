@@ -1,6 +1,6 @@
 ; 2026/12/07 > calendar-gimp3.scm adapted for GIMP 3 by PixLab (Patrice Laborda)
 ;
-; GIMP 3.2.8 compatibility port (originally written for GIMP 2.10).
+; GIMP 3.2.8 compatibility port (originally written for GIMP 2.8 > 2.10). 
 ;
 ; - Updated deprecated GIMP PDB procedure names to their GIMP 3 equivalents.
 ; - Updated layer, drawable, image, text, font and selection API calls.

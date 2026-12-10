@@ -1,6 +1,6 @@
 ; 2026/12/09 > Ported to GIMP 3.2 and improved by PixLab (Patice Laborda)
 ;
-; Requirements:
+; Requirements: 
 ; - calendar-gimp3.scm must be in the same scripts folder. It draws each month
 ;   and provides the month names.
 ; - Download here > https://github.com/PatLabGit/GIMP-Stuff
