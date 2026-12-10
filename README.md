@@ -25,9 +25,9 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 You can also set the first day of the week to either **Sunday or Monday**.
 For the yearly calendar, you can choose which months to include, even across two consecutive years.
 
-**[Calendars All-in-One](./calendars-all-in-one/)**: The main calendar project and the actively maintained version.
+`calendars-all-in-one` brings all calendars functionality together in one place, making it the recommended version to use.
 
-It brings all calendars functionality together in one place, making it the recommended version to use.
+**[Calendars All-in-One](./calendars-all-in-one/)**: The main calendar project and the actively maintained version.
 
 #### Individual calendar scripts: Reference only
 
