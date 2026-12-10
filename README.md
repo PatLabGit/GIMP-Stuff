@@ -1,40 +1,41 @@
 # GIMP-Stuff
 
 A growing collection of scripts, plug-ins, and utilities for [GIMP](https://www.gimp.org/), created to extend its functionality and make everyday workflows easier.
+
 More tools will be added as I need them and as new ideas come along.
+
 Actual versions of the add-ons/scripts are for GIMP 3.2+.
 
-## Contents
+## 😌 Contents
 
 - Script-Fu scripts
-- Plug-ins and extensions in python
+- Plug-ins and extensions in Python
 - Other GIMP-related utilities
 
-## Projects
-### Utility tools
+## 🚧 Projects
 
-- **[Guides Grid](./guides-grid-gimp3/)** — GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
-- **[PXL Export All Images](./pxl-export-all-images-as-gimp-3.2/)** — Export images from GIMP.
+### 🛠️ Utility tools
+
+- **[Guides Grid](./guides-grid-gimp3/)**: GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
+- **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export images from GIMP.
 
 ### 📅 Calendars
 
 The calendar scripts have been updated for **GIMP 3.2.8**.
 
-**[Calendars All-in-One](./calendars-all-in-one/)** — The main calendar project and the actively maintained version.
+**[Calendars All-in-One](./calendars-all-in-one/)**: The main calendar project and the actively maintained version.
 
 It brings the calendar functionality together in one place, making it the recommended version to use.
 
 #### Individual calendar scripts: Reference only
 
-The following scripts are also updated for GIMP 3 and kept for reference. 
-They're actually where I started this whole update process:
+The following scripts are also updated for GIMP 3 and kept for reference.
+They're actually where I started this whole update process, use **calendars all-in-one**.
 
-- **[Calendar GIMP 3](./calendar-gimp3/)** — Individual calendar script.
-- **[Papercraft Calendar (Dodecahedron)](./calendar-papercraft-dodecahedron-gimp3/)** — Generates a printable papercraft dodecahedron calendar.
+- **[Calendar GIMP 3](./calendar-gimp3/)**: Individual calendar script.
+- **[Papercraft Calendar (Dodecahedron)](./calendar-papercraft-dodecahedron-gimp3/)**: Generates a printable papercraft dodecahedron calendar.
 
-These are kept for historical and reference purposes. For current calendar functionality, use **Calendars All-in-One**.
-
-## Compatibility
+## ✅ Compatibility
 
 Tools are developed or updated for GIMP 3. Compatibility requirements and installation instructions are provided in their respective project folders.
 
