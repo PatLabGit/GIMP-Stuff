@@ -1,6 +1,10 @@
+;====================================
+; - Papercraft Calendar Dodecahedron
+;====================================
+
 ; 2026/12/09 > Ported to GIMP 3.2 and improved by PixLab (Patice Laborda)
 ;
-; Requirements: 
+; Requirements:
 ; - calendar-gimp3.scm must be in the same scripts folder. It draws each month
 ;   and provides the month names.
 ; - Download here > https://github.com/PatLabGit/GIMP-Stuff
@@ -46,7 +50,18 @@
 ; - Fixed: banner text size now fits all twelve months, not only January.
 ; - Fold lines are now a thin grey line stroke, scaled to the edge length.
 ; - Layers: Folds, All text, All facets, Background. One path per face
-;   (named after its month) and four tab paths are kept in the image.
+;   (named after its month) and one path named "Tabs" are kept in the image.
+;
+; Glue tabs:
+; - New option "Glue tabs on every seam" (on by default). A dodecahedron has
+;   19 seams but the original net only had 8 tabs, so 11 seams had to be
+;   taped. Now every seam has exactly one tab.
+; - Each tab goes on one of the two edges that meet when the model is folded.
+;   The table sg-dodeca-tabs below was computed by folding the net in 3D.
+; - All tabs have the same depth. Where the gap between two faces is narrow
+;   (36 degrees), the tab is slanted (30 degrees) so that it never covers a
+;   neighbouring face or another tab.
+; - Unchecked: the original 8 tabs only.
 ;
 ; Name:
 ; - Last but not least, I changed the name from "Platonic Calendar" to
@@ -84,7 +99,8 @@
                                         lang year sunday? letters-in-day
                                         layout text-font number-font font-size%
                                         justify? gravity
-                                        use-facet-image facet-image fit-pictures?)
+                                        use-facet-image facet-image fit-pictures?
+                                        all-tabs?)
 
   (define pi (* 4 (atan 1)))
   (define (deg->rad x) (/ (* x pi) 180))
@@ -128,23 +144,31 @@
     (let ((edge (pent-edge (reverse-pent pent) index)))
       (make-pent (car edge) (cadr edge))))
 
-  ;; Outline of the two glue tabs of a pentagon (edges 2 and 3)
-  (define (tab-points pent)
-    (let* ((len (/ edge-length 3))
-           (p2 (list-ref pent 2))
-           (p3 (list-ref pent 3))
-           (p4 (list-ref pent 4))
-           (a1 (cadr (pent-edge pent 1)))
-           (a2 (cadr (pent-edge pent 2)))
-           (a3 (cadr (pent-edge pent 3)))
-           (a4 (cadr (pent-edge pent 4))))
-      (list p2
-            (move p2 len a1)
-            (move p3 (- len) a3)
-            p3
-            (move p3 len a2)
-            (move p4 (- len) a4)
-            p4)))
+  ;; Glue tabs. Each entry is (face edge start-angle end-angle):
+  ;;   face  = 0 (January) to 11 (December)
+  ;;   edge  = 0 to 4, the edge of that face that carries the tab
+  ;;   angles (degrees) = slant of the two sides of the tab (72 = standard).
+  ;; The first 8 are the original tabs. The other 11 complete the 19 seams.
+  ;; Slanted ends (30) are where the space between two faces is narrow.
+  (define sg-dodeca-tabs
+    '((2 2 72 72) (2 3 72 72) (3 2 72 72) (3 3 72 72)
+      (4 2 72 72) (4 3 72 72) (5 2 72 72) (5 3 72 72)
+      (1 1 30 72) (1 3 72 72) (1 4 72 30) (2 1 30 72) (3 1 30 72)
+      (4 1 30 72) (6 1 30 72) (6 4 72 30) (7 1 30 72) (8 1 30 72)
+      (10 4 72 30)))
+
+  ;; Outline of one glue tab on edge 'edge' of a pentagon: the two sides and
+  ;; the outer edge (the edge of the pentagon itself is not part of it).
+  ;; All tabs have the same depth, whatever their slant.
+  (define (tab-points pent edge start-angle end-angle)
+    (let* ((depth (* (/ edge-length 3) (sin (deg->rad 72))))
+           (p (list-ref pent edge))
+           (q (list-ref pent (modulo (+ edge 1) 5)))
+           (a (direction p q)))
+      (list p
+            (move p (/ depth (sin (deg->rad start-angle))) (- a start-angle))
+            (move q (/ depth (sin (deg->rad end-angle))) (+ a 180 end-angle))
+            q)))
 
   (define (make-path image name points closed?)
     (let* ((path (car (gimp-path-new image name)))
@@ -157,6 +181,25 @@
                 (cdr points))
       (if closed?
           (gimp-path-stroke-close path stroke))
+      path))
+
+  ;; The first n items of a list
+  (define (first-tabs lst n)
+    (if (or (= n 0) (null? lst))
+        '()
+        (cons (car lst) (first-tabs (cdr lst) (- n 1)))))
+
+  ;; One open path holding several strokes (one polyline each)
+  (define (make-strokes-path image name polylines)
+    (let ((path (car (gimp-path-new image name))))
+      (gimp-image-insert-path image path 0 0)
+      (for-each (lambda (points)
+                  (let ((stroke (car (gimp-path-bezier-stroke-new-moveto
+                                       path (car (car points)) (cdr (car points))))))
+                    (for-each (lambda (p)
+                                (gimp-path-bezier-stroke-lineto path stroke (car p) (cdr p)))
+                              (cdr points))))
+                polylines)
       path))
 
   ;;; Layers -------------------------------------------------------------
@@ -400,8 +443,14 @@
             (append
               (map (lambda (pent month) (make-path image (month-name month) pent #t))
                    pents '(0 1 2 3 4 5 6 7 8 9 10 11))
-              (map (lambda (pent name) (make-path image name (tab-points pent) #f))
-                   (list mar apr may jun) '("tab-mar" "tab-apr" "tab-may" "tab-jun"))))
+              (list (make-strokes-path
+                      image "Tabs"
+                      (map (lambda (tab)
+                             (tab-points (list-ref pents (car tab)) (cadr tab)
+                                         (caddr tab) (cadddr tab)))
+                           (if (= all-tabs? TRUE)
+                               sg-dodeca-tabs
+                               (first-tabs sg-dodeca-tabs 8)))))))
       (gimp-context-set-foreground '(128 128 128))
       (gimp-context-set-stroke-method STROKE-LINE)
       (gimp-context-set-line-width (max 1 (round (/ edge-length 400))))
@@ -449,6 +498,7 @@
   SF-TOGGLE "Use facet image" FALSE
   SF-IMAGE  "Facet image (one picture per layer)" -1
   SF-TOGGLE "Scale pictures to fill the faces" TRUE
+  SF-TOGGLE "Glue tabs on every seam (19 instead of 8)" TRUE
   )
 
 (script-fu-menu-register "script-fu-sg-platonic-calendar"
