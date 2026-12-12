@@ -18,6 +18,13 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 
 - **[Guides Grid](./guides-grid-gimp3/)**: GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
 - **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export ALL opened images at once! Especially useful after a slice, and 100s opened images.
+- **[Combine-Overlay Background](pxl-combine-overlay-bg):** Four tools that combine the **bottom layer** of your image (the background) with each of the other layers. They are particularly useful for creating animation frames that share the same background, or preparing layers for effects such as G'MIC 3D Lathing.
+
+### 🔊 Audio-SWARM
+
+> Audio-SWARM renders an audio file as a sinusoidal waveform (a smooth, oscillating line whose amplitude follows the music's volume) on a new layer in GIMP. It offers two shapes: a **linear waveform** spanning the image, or a **circular waveform** arranged in a ring.
+
+- **[Audio-SWARM](audio-swarm):** A simplified port of my original project, [Audio-SWARM](https://audio-swarm.github.io/), adapted to work as a GIMP plugin.
 
 ### 📅 Calendars
 
