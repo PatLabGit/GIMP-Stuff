@@ -10,7 +10,7 @@ This script is compatible with **GIMP 3.2+**.
 
 Save the script as:
 
-`grid-with-guides.scm`, put it in a folder named the very same name `grid-with-guides`
+`guides-grid-gimp3.scm`, put it in a folder named the very same name `guides-grid-gimp3`
 
 Place the whole in GIMP's user scripts folder.
 
