@@ -23,6 +23,8 @@ The wave is built by ``swarm_engine`` (no GIMP code there) and handed to GIMP as
 path, which GIMP strokes onto a new, alpha-locked layer called "Audio-SWARM". The
 wave fills the selection's bounding box, or the whole canvas without a selection.
 """
+import json
+import os
 import sys
 
 import gi
@@ -50,8 +52,37 @@ COLOR_LABELS = {"foreground": "Foreground color", "gradient": "Active gradient (
 SLIDERS = ("cycles", "amplitude", "compression", "roundness", "line-width",
            "inner-radius", "outer-radius", "rotation")
 
+WINDOW_SIZE_FILE = "audio-swarm-window.json"   # stored in GIMP's user folder
+MIN_WINDOW, MAX_WINDOW = 300, 4000
+DEFAULT_WINDOW = (600, 750)                    # first time, before the user resizes it
+
 DEFAULTS = engine.Params()
 RW = GObject.ParamFlags.READWRITE
+
+
+def window_size_file():
+    return os.path.join(Gimp.directory(), WINDOW_SIZE_FILE)
+
+
+def load_window_size():
+    """The dialog size saved last time, or None."""
+    try:
+        with open(window_size_file(), "r", encoding="utf-8") as handle:
+            width, height = (int(v) for v in json.load(handle))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    if MIN_WINDOW <= width <= MAX_WINDOW and MIN_WINDOW <= height <= MAX_WINDOW:
+        return width, height
+    return None
+
+
+def save_window_size(width, height):
+    """Remember the dialog size; failing to save is never worth an error."""
+    try:
+        with open(window_size_file(), "w", encoding="utf-8") as handle:
+            json.dump([int(width), int(height)], handle)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
 
 
 def make_choice(labels):
@@ -126,10 +157,12 @@ class AudioSwarm(Gimp.PlugIn):
                 except (AttributeError, TypeError):
                     break                               # older API: plain spin boxes are fine
             dialog.fill(None)
-            if not dialog.run():
-                dialog.destroy()
-                return procedure.new_return_values(Gimp.PDBStatusType.CANCEL, GLib.Error())
+            dialog.set_default_size(*(load_window_size() or DEFAULT_WINDOW))
+            accepted = dialog.run()
+            save_window_size(*dialog.get_size())    # resize once, it reopens that size
             dialog.destroy()
+            if not accepted:
+                return procedure.new_return_values(Gimp.PDBStatusType.CANCEL, GLib.Error())
         else:
             Gegl.init(None)
 

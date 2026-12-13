@@ -254,6 +254,24 @@ Used only when Mode is **Circular**.
 
 ---
 
+### Window size
+
+The Audio-SWARM dialog opens at 600 × 750 pixels the first time. Drag its edges to resize it:
+the plug-in remembers the size you chose and reopens at that size.
+
+The size is stored in a small file, `audio-swarm-window.json`, in GIMP's user folder:
+
+| System | File |
+|---|---|
+| Linux | `~/.config/GIMP/3.2/audio-swarm-window.json` |
+| Linux (Flatpak) | `~/.var/app/org.gimp.GIMP/config/GIMP/3.2/audio-swarm-window.json` |
+| Windows | `%APPDATA%\GIMP\3.2\audio-swarm-window.json` |
+| macOS | `~/Library/Application Support/GIMP/3.2/audio-swarm-window.json` |
+
+To go back to the default size, delete that file.
+
+---
+
 ## License
 
 Audio-SWARM for GIMP — Copyright (C) 2026 Patrice Laborda (PixLab)
