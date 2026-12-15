@@ -312,7 +312,10 @@ def mosaic(photos, opt, progress=None):
         raise LayoutError("Frame needs at least 4 photos.")
     auto_canvas = opt["mode"] == "auto-canvas"
     if auto_canvas:
-        area = sum(p.ow * p.oh for p in photos) * (opt["resize"] / 100.0) ** 2
+        k = opt["resize"] / 100.0
+        # The spacing takes room too, so it is part of every photo's share.
+        area = sum((p.ow * k + spacing) * (p.oh * k + spacing)
+                   for p in photos) * opt.get("grow", 1.0) ** 2
         if arrangement == "frame":
             area /= 1.0 - opening ** 2
         inner_w = max(2.0, math.sqrt(area * ratio))
@@ -551,10 +554,18 @@ def solve(photos, opt, progress=None):
         attempts = [{}, {"balance": max(60, opt["balance"]), "contrast": 200},
                     {"balance": 100, "contrast": 150, "max_bands": 2},
                     {"balance": 100, "contrast": 150, "max_bands": 1}]
+        growth = ((1.0, 1.3, 1.7, 2.3, 3.2, 5.0, 8.0)
+                  if opt["mode"] == "auto-canvas" else (1.0,))
         for number, changes in enumerate(attempts):
             try:
-                width, height, hole = mosaic(
-                    photos, dict(opt, **changes), progress)
+                for grow in growth:       # Auto canvas: a bigger canvas first
+                    try:
+                        width, height, hole = mosaic(
+                            photos, dict(opt, grow=grow, **changes), progress)
+                        break
+                    except LayoutError:
+                        if grow == growth[-1]:
+                            raise
                 break
             except LayoutError:
                 if number == len(attempts) - 1:
@@ -724,6 +735,32 @@ def describe(photos, result, dpi):
     return text
 
 
+HUGE_PIXELS = 300 * 1000 * 1000
+
+
+def confirm_huge(result, dpi):
+    """Ask before building a giant image. True to go on."""
+    w, h = result["width"], result["height"]
+    if w * h <= HUGE_PIXELS:
+        return True
+    mm = 25.4 / dpi
+    dialog = Gtk.MessageDialog(
+        message_type=Gtk.MessageType.WARNING, text="This image will be huge")
+    dialog.format_secondary_text(
+        "The collage would be %d x %d px (%.0f megapixels), about "
+        "%.0f x %.0f cm at %d DPI, and needs at least %.0f GB of memory "
+        "for the pixels alone. GIMP may become very slow or run out of "
+        "memory.\n\nGo on, or go back and use a lower photo size, a "
+        "smaller canvas or Auto fit?"
+        % (w, h, w * h / 1e6, w * mm / 10, h * mm / 10, dpi,
+           w * h * 8 / 1024.0 ** 3))
+    dialog.add_button("_Back to settings", Gtk.ResponseType.CANCEL)
+    dialog.add_button("_Build anyway", Gtk.ResponseType.OK)
+    answer = dialog.run()
+    dialog.destroy()
+    return answer == Gtk.ResponseType.OK
+
+
 def preview_dialog(photos, result, dpi):
     """Show the layout as rectangles. Returns 'build', 'back', 'shuffle'."""
     dialog = Gtk.Dialog(title="Collage preview")
@@ -733,31 +770,40 @@ def preview_dialog(photos, result, dpi):
     box = dialog.get_content_area()
     box.set_spacing(8)
 
-    scale = min(800.0 / result["width"], 400.0 / result["height"])
+    # The drawing follows the window size. Only the rectangles are redrawn,
+    # the layout is not calculated again, so resizing stays fast.
+    start = min(800.0 / result["width"], 400.0 / result["height"])
     area = Gtk.DrawingArea()
-    area.set_size_request(int(result["width"] * scale),
-                          int(result["height"] * scale))
-    area.set_halign(Gtk.Align.CENTER)
+    area.set_size_request(240, 160)
+    area.set_hexpand(True)
+    area.set_vexpand(True)
+    dialog.set_default_size(int(result["width"] * start) + 40,
+                            int(result["height"] * start) + 200)
     ranked = sorted(p.w * p.h for p in photos)
+    cut = [ranked[len(ranked) * q // 4] for q in (1, 2, 3)]
     colours = [(0.95, 0.77, 0.36), (0.49, 0.74, 0.55),
                (0.40, 0.62, 0.80), (0.62, 0.50, 0.74)]
+    shapes = [(sum(1 for c in cut if p.w * p.h >= c), p.favourite,
+               p.x, p.y, p.w, p.h) for p in photos]
 
-    def draw(_widget, cr):
+    def draw(widget, cr):
+        room_w, room_h = widget.get_allocated_width(), \
+            widget.get_allocated_height()
+        scale = min(room_w / float(result["width"]),
+                    room_h / float(result["height"]))
+        cr.translate((room_w - result["width"] * scale) / 2.0,
+                     (room_h - result["height"] * scale) / 2.0)
         cr.set_source_rgb(0.15, 0.15, 0.15)
         cr.rectangle(0, 0, result["width"] * scale, result["height"] * scale)
         cr.fill()
-        for p in photos:
-            below = sum(1 for q in (1, 2, 3)
-                        if p.w * p.h >= ranked[len(ranked) * q // 4])
-            cr.set_source_rgb(*colours[below])
-            cr.rectangle(p.x * scale, p.y * scale,
-                         p.w * scale, p.h * scale)
+        for band, favourite, x, y, w, h in shapes:
+            cr.set_source_rgb(*colours[band])
+            cr.rectangle(x * scale, y * scale, w * scale, h * scale)
             cr.fill()
-            if p.favourite:
+            if favourite:
                 cr.set_source_rgb(1, 0.1, 0.1)
                 cr.set_line_width(2)
-                cr.rectangle(p.x * scale, p.y * scale,
-                             p.w * scale, p.h * scale)
+                cr.rectangle(x * scale, y * scale, w * scale, h * scale)
                 cr.stroke()
         return False
 
@@ -771,6 +817,9 @@ def preview_dialog(photos, result, dpi):
     if response == Gtk.ResponseType.OK:
         return "build"
     return {1: "back", 2: "shuffle"}.get(response, "cancel")
+
+
+LAST_TAB = [0]
 
 
 def relevant_settings(config):
@@ -802,23 +851,31 @@ def settings_dialog(procedure, config):
         ("canvas", "Canvas", [
             "output", "preset", "orientation", "dpi", "canvas-width",
             "canvas-height", "add-background", "background-color"]),
-        ("photos", "Photos", [
-            "sizing-mode", "resize-percent", "balance", "interpolation",
-            "include-hidden"]),
-        ("layout", "Layout", [
+        ("layout", "Photos & Layout", [
             "arrangement", "centre-contrast", "frame-opening", "grid-shape",
-            "grid-fit",
-            "spacing", "margin"]),
+            "grid-fit", "spacing", "margin", "sizing-mode", "resize-percent",
+            "balance", "interpolation", "include-hidden"]),
         ("extras", "Favourites and variation", [
             "favourite-size", "favourite-position", "effort", "seed"]),
     )
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
         dialog.fill_box(tab + "-page", names)
-    dialog.fill_notebook("tabs",
+    notebook = dialog.fill_notebook("tabs",
                          [tab + "-title" for tab, _, _ in tabs],
                          [tab + "-page" for tab, _, _ in tabs])
     dialog.fill(["tabs"])
+    if notebook is not None:
+        notebook.set_current_page(LAST_TAB[0])    # back to the last tab used
+
+    # "Arrangement" is the key setting of the tab, so its label is bold.
+    try:
+        arrangement_label = dialog.get_widget(
+            "arrangement", GObject.TYPE_NONE).get_label()
+        arrangement_label.set_markup("<b>%s</b>" % GLib.markup_escape_text(
+            arrangement_label.get_text()))
+    except (AttributeError, TypeError):
+        pass                                   # plain label is fine
 
     wants_preview = [False]
 
@@ -864,6 +921,8 @@ def settings_dialog(procedure, config):
     handlers += [config.connect("notify::" + n, grey_out)
                  for n in ("arrangement", "sizing-mode")]
     accepted = dialog.run()
+    if notebook is not None:
+        LAST_TAB[0] = notebook.get_current_page()
     for handler in handlers:
         config.disconnect(handler)
     dialog.destroy()
@@ -919,6 +978,11 @@ def run(procedure, run_mode, image, drawables, config, data):
                     "seed", (config.get_property("seed") + 1) % 10000)
                 ask = False
                 continue
+        if interactive and not confirm_huge(result,
+                                            config.get_property("dpi")):
+            ask = True
+            action = "build"
+            continue
         break
 
     Gimp.progress_init("Collage: resizing and placing photos")
@@ -986,12 +1050,12 @@ class CollageMontage(Gimp.PlugIn):
         integer("dpi", "DPI", 72, 1200, 300)
         integer("canvas-width", "Canvas width (px)", 100, MAX_SIDE, 4961)
         integer("canvas-height", "Canvas height (px)", 100, MAX_SIDE, 7016)
-        choice("sizing-mode", "Sizing mode", [
+        choice("sizing-mode", "Photos sizing mode", [
             ("auto-fit", "Auto fit: keep canvas, calculate resize"),
-            ("auto-canvas", "Auto canvas: average resize % sets the size")],
+            ("auto-canvas", "Auto canvas: photo size % sets the canvas")],
             "auto-fit",
             "Auto canvas keeps the shape of the chosen canvas")
-        integer("resize-percent", "Average resize (%)", 1, 100, 50,
+        integer("resize-percent", "Photo size (% of original)", 1, 100, 50,
                 "Used by Auto canvas")
         integer("balance", "Size balancing (%)", 0, 100, 0,
                 "For Mosaic, Balanced and Frame. 0 keeps relative sizes, "
