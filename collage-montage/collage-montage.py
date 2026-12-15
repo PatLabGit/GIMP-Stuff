@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # =============================================================================
-# Collage Montage for GIMP 3
+# Collage Montage Version 1 for GIMP 3
 #
 # Created: 07 December 2026
 # Author: Patrice Laborda (PixLab)
