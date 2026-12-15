@@ -94,6 +94,28 @@ In the Layers panel, **right-click a layer > Color Tag** and choose **any colour
 - **Not enough room:** the plug-in first evens out photo sizes and says so in the Preview. Less spacing gives a truer result.
 - **Settings feel stuck?** In the settings window: **Reset > Factory Defaults**.
 
-## 8. If something goes wrong
+## 8. Are photos ever enlarged?
+
+**Yes, sometimes.** The plug-in fills the canvas, so a photo can end up bigger than its original (over 100%). It then looks softer. If that happens, the Preview text and a GIMP message say "Some photos were enlarged, up to X%".
+
+**When it happens**
+
+| Situation | Why |
+|---|---|
+| **Auto fit with few photos on a big canvas** | The photos must fill the space, so they grow. |
+| **Size balancing at a high value** | Small photos are made closer to the bigger ones, so they grow. |
+| **Favourite size above 100%** | Favourites are made larger than the other photos. |
+| **Grid** | Every photo fills a box of the same size, so small photos grow. |
+| **Auto canvas near 100%** | The mosaic is approximate, so a few photos can end up a little above 100%. |
+
+**How to avoid it**
+- Use a **smaller canvas** or more photos.
+- Use **Auto canvas** with a photo size of 100% or less.
+- Lower **Size balancing** and **Favourite size**.
+- In **Grid**, use a smaller box size, or lower the canvas size.
+
+> #### In other words, some photos may be enlarged if the canvas is too big compared to the combined size of the photos, if there aren't enough photos to fill it, or a combination of both.
+
+## 9. If something goes wrong
 
 Open **Windows > Dockable Dialogs > Error Console** and send the exact message, with your settings and the number of photos.
