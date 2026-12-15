@@ -42,560 +42,514 @@ class Photo:
         self.key = key
         self.ow, self.oh = width, height        # original size
         self.favourite = favourite
-        self.base = 1.0                         # size balancing factor
-        self.w, self.h = width, height          # placed size
         self.x, self.y = 0, 0                   # placed position
+        self.w, self.h = width, height          # placed size
+        self.crop = None                        # scaled size before cropping
 
 
 class LayoutError(Exception):
     pass
 
 
-def balance(photos, amount):
-    """Shrink the larger photos towards a typical small one.
+ZONED = ("small-centre", "big-centre", "rings")
+RINGS_MINIMUM = 60
 
-    amount 0 keeps the relative sizes, 1 gives (almost) equal areas.
-    Nothing is ever enlarged and favourites are left alone.
-    """
-    areas = sorted(p.ow * p.oh for p in photos)
-    target = areas[len(areas) // 4]
-    for p in photos:
-        p.base = 1.0
-        area = p.ow * p.oh
-        if amount > 0 and area > target and not p.favourite:
-            p.base = (target / area) ** (amount / 2.0)
+# Every arrangement except Grid is a mosaic: the canvas is cut again and again
+# into two parts, side by side or one above the other, until each part holds
+# one photo.  A part is stored as (a, b, kind, first, second) where
+# width = a * height + b, so the spacing is exact and no photo is cropped or
+# distorted.  An arrangement only decides how large each photo should be and
+# roughly where it should go.
 
 
-def apply_scale(photos, scale, fav_factor):
-    for p in photos:
-        f = p.base * scale
-        if p.favourite:
-            f = min(1.0, scale * fav_factor)
-        p.w = max(1, int(round(p.ow * f)))
-        p.h = max(1, int(round(p.oh * f)))
-
-
-class FreeSpace:
-    """Maximal-rectangles bookkeeping of the empty parts of the canvas."""
-
-    def __init__(self, width, height):
-        self.free = [(0, 0, width, height)]
-
-    def occupy(self, x, y, w, h, min_w=1, min_h=1):
-        x2, y2 = x + w, y + h
-        keep, new = [], []
-        for r in self.free:
-            rx, ry, rw, rh = r
-            rx2, ry2 = rx + rw, ry + rh
-            if x >= rx2 or x2 <= rx or y >= ry2 or y2 <= ry:
-                keep.append(r)
-                continue
-            if x - rx >= min_w and rh >= min_h:
-                new.append((rx, ry, x - rx, rh))
-            if rx2 - x2 >= min_w and rh >= min_h:
-                new.append((x2, ry, rx2 - x2, rh))
-            if y - ry >= min_h and rw >= min_w:
-                new.append((rx, ry, rw, y - ry))
-            if ry2 - y2 >= min_h and rw >= min_w:
-                new.append((rx, y2, rw, ry2 - y2))
-        # Drop new rectangles that lie inside another one.
-        new.sort(key=lambda r: r[2] * r[3], reverse=True)
-        for r in new:
-            rx, ry, rw, rh = r
-            for k in keep:
-                if (k[0] <= rx and k[1] <= ry and
-                        k[0] + k[2] >= rx + rw and k[1] + k[3] >= ry + rh):
-                    break
-            else:
-                keep.append(r)
-        self.free = keep
-
-    def best(self, w, h, width, height, target, outward):
-        """Top-left position for a w x h box, or None.
-
-        outward=True  : as close to the canvas edges as possible.
-        outward=False : as close to the target point as possible.
-        """
-        tx, ty = target
-        hw, hh = width / 2.0, height / 2.0
-        best_score, best_pos = None, None
-        for rx, ry, rw, rh in self.free:
-            if rw < w or rh < h:
-                continue
-            if outward:
-                x = rx if abs(rx + w / 2.0 - hw) >= abs(
-                    rx + rw - w / 2.0 - hw) else rx + rw - w
-                y = ry if abs(ry + h / 2.0 - hh) >= abs(
-                    ry + rh - h / 2.0 - hh) else ry + rh - h
-                dx = (abs(x + w / 2.0 - hw) + w / 2.0) / hw
-                dy = (abs(y + h / 2.0 - hh) + h / 2.0) / hh
-                score = (-round(max(dx, dy), 3), -(dx + dy))
-            else:
-                x = int(min(max(tx - w / 2.0, rx), rx + rw - w))
-                y = int(min(max(ty - h / 2.0, ry), ry + rh - h))
-                dx = abs(x + w / 2.0 - tx) / hw
-                dy = abs(y + h / 2.0 - ty) / hh
-                score = (max(dx, dy), dx + dy)
-            if best_score is None or score < best_score:
-                best_score, best_pos = score, (x, y)
-        return best_pos
-
-
-def _spread_targets(count, width, height, rng):
-    """Roughly evenly spaced points over the canvas, in random order."""
+def _spread_points(count, rng):
+    """Roughly evenly spaced points (0..1), in random order."""
     if count < 1:
         return []
-    cols = max(1, int(round(math.sqrt(count * width / float(height)))))
+    cols = max(1, int(round(math.sqrt(count))))
     rows = int(math.ceil(count / float(cols)))
     points = []
     for r in range(rows):
         in_row = min(cols, count - r * cols)
         for c in range(in_row):
-            points.append(((c + 0.5) * width / in_row,
-                           (r + 0.5) * height / rows))
+            points.append(((c + 0.5) / in_row, (r + 0.5) / rows))
     rng.shuffle(points)
     return points
 
 
-def placement_plan(photos, width, height, arrangement, fav_position,
-                   attempt, seed):
-    """Order the photos and say how each one is to be placed.
+def plan_bands(photos, opt, rng):
+    """For the centre and ring layouts: bands of photos, centre first.
 
-    Returns (favourite_steps, other_steps); a step is
-    (photo, target_point, outward).
+    Each band is a list of [photo, weight, x, y] and surrounds the previous
+    one, so the order of sizes is guaranteed.
     """
-    rng = random.Random(seed * 1000 + attempt)
-    centre = (width / 2.0, height / 2.0)
-    jitter = 0.0 if attempt == 0 and seed == 1 else 0.15
+    arrangement = opt["arrangement"]
+    contrast = opt["contrast"] / 100.0
+    boost = (opt["fav_size"] / 100.0) ** 2
+    ranked = sorted(photos, key=lambda p: p.ow * p.oh)
+    n = len(ranked)
 
-    def size(p):
-        if attempt % 3 == 1:
-            value = max(p.w, p.h)
-        elif attempt % 3 == 2:
-            value = p.h * 2 + p.w
-        else:
-            value = p.w * p.h
-        return value * (1.0 + rng.uniform(-jitter, jitter))
-
-    def largest_first(items):
-        return sorted(items, key=size, reverse=True)
-
-    favourites, others = [], list(photos)
-    if fav_position != "arrangement":
-        favourites = largest_first([p for p in photos if p.favourite])
-        others = [p for p in photos if not p.favourite]
-    if fav_position == "spread":
-        points = _spread_targets(len(favourites), width, height, rng)
-        fav_steps = [(p, t, False) for p, t in zip(favourites, points)]
+    if arrangement == "rings":
+        count = 4 if n >= 16 else max(1, n // 4)
     else:
-        fav_steps = [(p, centre, False) for p in favourites]
+        count = 1 + sum(n >= limit for limit in (10, 30, 80, 200))
 
-    if arrangement == "big-centre":
-        steps = [(p, centre, False) for p in largest_first(others)]
-    elif arrangement in ("small-centre", "frame"):
-        # Packed from the outside in: big ones hit the edges first.
-        steps = [(p, centre, True) for p in largest_first(others)]
-    elif arrangement == "rings":
-        # Built from the centre out: medium-large, medium, little, large.
-        ranked = sorted(others, key=lambda p: p.w * p.h)
-        n = len(ranked)
-        cuts = [ranked[n * i // 4:n * (i + 1) // 4] for i in range(4)]
-        little, medium, med_large, large = cuts
-        steps = []
-        for band in (med_large, medium, little, large):
-            steps += [(p, centre, False) for p in largest_first(band)]
-    elif arrangement == "balanced":
-        ordered = largest_first(others)
-        n_big = max(1, len(ordered) * 3 // 100) if ordered else 0
-        points = _spread_targets(n_big, width, height, rng)
-        steps = [(p, t, False) for p, t in zip(ordered[:n_big], points)]
-        steps += [(p, centre, False) for p in ordered[n_big:]]
-    else:  # random
-        rng.shuffle(others)
-        steps = [(p, centre, False) for p in others]
-    return fav_steps, steps
+    def cut_into(seq, parts):
+        return [list(seq[len(seq) * i // parts:len(seq) * (i + 1) // parts])
+                for i in range(parts)]
 
+    if arrangement == "rings" and count == 4:
+        little, medium, med_large, large = cut_into(ranked, 4)
+        bands = [med_large, medium, little, large]
+        sizes = [2 / 3.0, 1 / 3.0, 0.0, 1.0]
+    else:
+        order = ranked if arrangement != "big-centre" else ranked[::-1]
+        sizes = [i / float(max(1, count - 1)) for i in range(count)]
+        if arrangement == "big-centre":
+            sizes = [1.0 - v for v in sizes]
+        # Equally thick bands: the smaller the photos, the more a band takes.
+        room = [(2 * i + 1) / (1.0 + (contrast - 1.0) * v) ** 2
+                for i, v in enumerate(sizes)]
+        least = min(4, n // count)
+        counts = [max(least, int(n * r / sum(room))) for r in room]
+        while sum(counts) > n:
+            counts[counts.index(max(counts))] -= 1
+        counts[room.index(max(room))] += n - sum(counts)
+        bands, start = [], 0
+        for c in counts:
+            bands.append(list(order[start:start + c]))
+            start += c
+    sizes = [1.0 + (contrast - 1.0) * v for v in sizes]
+    limit = opt.get("max_bands", len(bands))
+    if limit < len(bands):                      # join the outer bands
+        bands[limit - 1:] = [sum(bands[limit - 1:], [])]
+        sizes = sizes[:limit]
 
-def pack(photos, width, height, opt, attempt):
-    """Place every photo. Returns False as soon as one does not fit."""
-    spacing, margin = opt["spacing"], opt["margin"]
-    # Each box carries its spacing on the right and bottom side.
-    inner_w = width - 2 * margin + spacing
-    inner_h = height - 2 * margin + spacing
-    if inner_w <= 0 or inner_h <= 0:
-        return False
-    for p in photos:
-        if p.w + spacing > inner_w or p.h + spacing > inner_h:
-            return False
-    min_w = min(p.w for p in photos) + spacing
-    min_h = min(p.h for p in photos) + spacing
-    space = FreeSpace(inner_w, inner_h)
+    # Favourites may be moved, by swapping places with other photos.
+    if opt["fav_position"] != "arrangement":
+        slots = [(b, i) for b, band in enumerate(bands)
+                 for i in range(len(band))]
+        favourites = [p for p in ranked if p.favourite]
+        if favourites:
+            step = len(slots) / float(len(favourites))
+            for k, p in enumerate(favourites):
+                if opt["fav_position"] == "centre":
+                    b, i = slots[k]
+                else:
+                    b, i = slots[int((k + 0.5) * step)]
+                for b2, band in enumerate(bands):
+                    if p in band:
+                        i2 = band.index(p)
+                        bands[b][i], bands[b2][i2] = p, bands[b][i]
+                        break
 
-    def place(step):
-        p, target, outward = step
-        w, h = p.w + spacing, p.h + spacing
-        pos = space.best(w, h, inner_w, inner_h, target, outward)
-        if pos is None:
-            return False
-        space.occupy(pos[0], pos[1], w, h, min_w, min_h)
-        p.x, p.y = pos[0] + margin, pos[1] + margin
-        return True
-
-    fav_steps, steps = placement_plan(
-        photos, inner_w, inner_h, opt["arrangement"], opt["fav_position"],
-        attempt, opt["seed"])
-    if not all(place(s) for s in fav_steps):
-        return False
-    if opt["arrangement"] == "frame":
-        space.occupy(*frame_hole(inner_w, inner_h, opt["hole"]),
-                     min_w=min_w, min_h=min_h)
-    return all(place(s) for s in steps)
+    return [[[p, size * size * (boost if p.favourite else 1.0),
+              rng.random(), rng.random()] for p in band]
+            for band, size in zip(bands, sizes)]
 
 
-def frame_hole(width, height, percent):
-    hw, hh = int(width * percent / 100.0), int(height * percent / 100.0)
-    return ((width - hw) // 2, (height - hh) // 2, hw, hh)
+def plan_items(photos, opt, rng):
+    """[photo, weight (relative area), x, y] with x and y between 0 and 1."""
+    arrangement = opt["arrangement"]
+    boost = (opt["fav_size"] / 100.0) ** 2
+    n = len(photos)
+    keep = 1.0 - opt["balance"] / 100.0
+    weights = [float(p.ow * p.oh) ** keep for p in photos]
+    floor = max(weights) / 30.0
+    items = [[p, max(w, floor) * (boost if p.favourite else 1.0),
+              rng.random(), rng.random()]
+             for p, w in zip(photos, weights)]
+    if arrangement == "balanced":
+        big = sorted(items, key=lambda i: i[1], reverse=True)
+        big = big[:max(1, n * 15 // 100)]
+        for item, point in zip(big, _spread_points(len(big), rng)):
+            item[2], item[3] = point
+
+    favourites = [item for item in items if item[0].favourite]
+    if arrangement != "frame":
+        if opt["fav_position"] == "spread":
+            for item, point in zip(favourites,
+                                   _spread_points(len(favourites), rng)):
+                item[2], item[3] = point
+        elif opt["fav_position"] == "centre":
+            for item in favourites:
+                item[2] = 0.5 + rng.uniform(-0.05, 0.05)
+                item[3] = 0.5 + rng.uniform(-0.05, 0.05)
+    return items
 
 
-def _try_pack(photos, width, height, opt):
-    return any(pack(photos, width, height, opt, a)
-               for a in range(opt["effort"]))
+def _row(first, second, spacing):
+    return (first[0] + second[0], first[1] + second[1] + spacing,
+            "row", first, second)
 
 
-def _snapshot(photos):
-    return [(p.w, p.h, p.x, p.y) for p in photos]
+def _column(first, second, spacing):
+    a = 1.0 / (1.0 / first[0] + 1.0 / second[0])
+    b = a * (first[1] / first[0] + second[1] / second[0] - spacing)
+    return (a, b, "column", first, second)
 
 
-def _restore(photos, state):
-    for p, (w, h, x, y) in zip(photos, state):
-        p.w, p.h, p.x, p.y = w, h, x, y
-
-
-def spread_out(photos, width, height, opt, passes):
-    """Share the leftover room between the photos without overlapping."""
-    spacing, margin = opt["spacing"], opt["margin"]
-    left, top = margin, margin
-    right, bottom = width - margin, height - margin
-
-    # 1. Stretch the positions (not the photos) to fill the canvas.
-    for pos, size, lo, hi in (("x", "w", left, right),
-                              ("y", "h", top, bottom)):
-        if opt["arrangement"] == "frame":
-            break
-        start = min(getattr(p, pos) + getattr(p, size) / 2.0 for p in photos)
-        end = max(getattr(p, pos) + getattr(p, size) / 2.0 for p in photos)
-        first = min(photos, key=lambda p: getattr(p, pos) +
-                    getattr(p, size) / 2.0)
-        last = max(photos, key=lambda p: getattr(p, pos) +
-                   getattr(p, size) / 2.0)
-        new_start = lo + getattr(first, size) / 2.0
-        new_end = hi - getattr(last, size) / 2.0
-        if end > start and new_end - new_start > end - start:
-            k = (new_end - new_start) / (end - start)
-            for p in photos:
-                c = getattr(p, pos) + getattr(p, size) / 2.0
-                c = new_start + (c - start) * k
-                value = int(round(c - getattr(p, size) / 2.0))
-                value = max(lo, min(value, hi - getattr(p, size)))
-                setattr(p, pos, value)
-            if _overlaps(photos, spacing):   # rounding or edge clamping
-                return False
-
-    hole = None
-    if opt["arrangement"] == "frame":
-        hx, hy, hw, hh = frame_hole(width - 2 * margin + spacing,
-                                    height - 2 * margin + spacing,
-                                    opt["hole"])
-        hole = Photo(None, max(0, hw - spacing), max(0, hh - spacing))
-        hole.x, hole.y = hx + margin, hy + margin
-
-    # 2. Centre each photo in the free slack around it.
-    others = photos + ([hole] if hole and hole.w and hole.h else [])
-    for _ in range(passes):
-        for p in photos:
-            for pos, size, cross, csize, lo, hi in (
-                    ("x", "w", "y", "h", left, right),
-                    ("y", "h", "x", "w", top, bottom)):
-                here, length = getattr(p, pos), getattr(p, size)
-                c1 = getattr(p, cross) - spacing
-                c2 = getattr(p, cross) + getattr(p, csize) + spacing
-                low, high = lo, hi
-                for q in others:
-                    if q is p:
-                        continue
-                    qc = getattr(q, cross)
-                    if qc >= c2 or qc + getattr(q, csize) <= c1:
-                        continue
-                    qp, qs = getattr(q, pos), getattr(q, size)
-                    if qp + qs <= here:
-                        low = max(low, qp + qs + spacing)
-                    elif qp >= here + length:
-                        high = min(high, qp - spacing)
-                # Photos touching the canvas edge stay on it.
-                if here > lo and here + length < hi and high - low >= length:
-                    setattr(p, pos, (low + high - length) // 2)
-    return True
-
-
-def _overlaps(photos, spacing):
-    """True if two photos are closer than the spacing (sweep along x)."""
-    active = []
-    for p in sorted(photos, key=lambda q: q.x):
-        active = [q for q in active if q.x + q.w + spacing > p.x]
-        for q in active:
-            if (p.y < q.y + q.h + spacing and q.y < p.y + p.h + spacing):
-                return True
-        active.append(p)
-    return False
-
-
-# Mosaic: the canvas is cut again and again into two parts, side by side or
-# one above the other, until each part holds one photo.  A part is stored as
-# (a, b, kind, first, second) where  width = a * height + b,  so the spacing
-# is exact and no photo is cropped or distorted.
-
-def _mosaic_tree(items, ratio, spacing, rng):
-    """items is a list of (photo, weight); ratio is the wanted width/height."""
+def _tree(items, ratio, spacing, rng, flip):
+    """Cut 'items' into a mosaic of about the given width/height ratio."""
     if len(items) == 1:
         p = items[0][0]
         return (p.ow / float(p.oh), 0.0, "leaf", p, None)
-    total = sum(w for _, w in items)
+    side_by_side = ratio >= 1.0
+    if 0.5 < ratio < 2.0 and rng.random() < flip:
+        side_by_side = not side_by_side
+    axis = 2 if side_by_side else 3
+    items = sorted(items, key=lambda item: item[axis])
+    total = sum(item[1] for item in items)
     running, cut, nearest = 0.0, 1, None
     for i in range(len(items) - 1):
         running += items[i][1]
         gap = abs(running - total / 2.0)
         if nearest is None or gap < nearest:
             cut, nearest = i + 1, gap
-    share = sum(w for _, w in items[:cut]) / total
-    side_by_side = ratio >= 1.0
-    if 0.5 < ratio < 2.0 and rng.random() < 0.3:
-        side_by_side = not side_by_side
+    share = sum(item[1] for item in items[:cut]) / total
 
     # The second part is asked to make up for what the first one missed.
     if side_by_side:
-        first = _mosaic_tree(items[:cut], ratio * share, spacing, rng)
+        first = _tree(items[:cut], ratio * share, spacing, rng, flip)
         wanted = ratio - first[0]
         if wanted < ratio * (1 - share) * 0.3:
             wanted = ratio * (1 - share)
-        second = _mosaic_tree(items[cut:], wanted, spacing, rng)
-        return (first[0] + second[0], first[1] + second[1] + spacing,
-                "row", first, second)
-    first = _mosaic_tree(items[:cut], ratio / share, spacing, rng)
+        second = _tree(items[cut:], wanted, spacing, rng, flip)
+        return _row(first, second, spacing)
+    first = _tree(items[:cut], ratio / share, spacing, rng, flip)
     inverse = 1.0 / ratio - 1.0 / first[0]
     if inverse <= 0.3 * (1 - share) / ratio:
         inverse = (1 - share) / ratio
-    second = _mosaic_tree(items[cut:], 1.0 / inverse, spacing, rng)
-    a = 1.0 / (1.0 / first[0] + 1.0 / second[0])
-    b = a * (first[1] / first[0] + second[1] / second[0] - spacing)
-    return (a, b, "column", first, second)
+    second = _tree(items[cut:], 1.0 / inverse, spacing, rng, flip)
+    return _column(first, second, spacing)
 
 
-def _mosaic_place(node, x, y, w, h, spacing):
+def _surround(items, ratio, opening, spacing, rng, inner):
+    """Four mosaics around 'inner': top, bottom, left and right."""
+    f = opening
+    shares = [(1 - f) / 2, (1 - f) / 2, f * (1 - f) / 2, f * (1 - f) / 2]
+    total = sum(item[1] for item in items)
+    goals = [total * s / sum(shares) for s in shares]
+    strips = [[], [], [], []]
+    order = sorted(items, key=lambda i: i[1] * rng.uniform(0.7, 1.3),
+                   reverse=True)
+    for item in order:
+        empty = [k for k in range(4) if not strips[k]]
+        k = max(empty or range(4), key=lambda j: goals[j])
+        strips[k].append(item)
+        goals[k] -= item[1]
+    band = ratio / ((1 - f) / 2)
+    side = ratio * ((1 - f) / 2) / f
+    top, bottom, left, right = [
+        _tree(strip, wanted, spacing, rng, 0.25)
+        for strip, wanted in zip(strips, (band, band, side, side))]
+    middle = _row(_row(left, inner, spacing), right, spacing)
+    return _column(_column(top, middle, spacing), bottom, spacing)
+
+
+def _nested_tree(bands, ratio, spacing, rng):
+    """Concentric bands, the first one in the middle."""
+    tree = _tree(bands[0], ratio, spacing, rng, 0.3)
+    covered = sum(item[1] for item in bands[0])
+    for band in bands[1:]:
+        total = covered + sum(item[1] for item in band)
+        opening = min(0.92, max(0.2, math.sqrt(covered / total)))
+        tree = _surround(band, ratio, opening, spacing, rng, tree)
+        covered = total
+    return tree
+
+
+def _walk(node, x, y, w, h, spacing, out):
+    """List (photo, x, y, w, h). False if something gets no room."""
     a, b, kind, first, second = node
-    if w < 1 or h < 1:
-        raise LayoutError(
-            "Some photos would become smaller than one pixel. Reduce the "
-            "spacing, raise Size balancing or enlarge the canvas.")
+    if w < 2 or h < 2:
+        return False
     if kind == "leaf":
-        x0, y0 = int(x + 0.5), int(y + 0.5)
-        first.x, first.y = x0, y0
-        first.w = max(1, int(x + w + 0.5) - x0)
-        first.h = max(1, int(y + h + 0.5) - y0)
-    elif kind == "row":
+        out.append((first, x, y, w, h))
+        return True
+    if kind == "row":
         left = first[0] * h + first[1]
-        _mosaic_place(first, x, y, left, h, spacing)
-        _mosaic_place(second, x + left + spacing, y,
-                      w - left - spacing, h, spacing)
-    else:
-        top = (w - first[1]) / first[0]
-        _mosaic_place(first, x, y, w, top, spacing)
-        _mosaic_place(second, x, y + top + spacing,
-                      w, h - top - spacing, spacing)
+        return (_walk(first, x, y, left, h, spacing, out) and
+                _walk(second, x + left + spacing, y, w - left - spacing, h,
+                      spacing, out))
+    top = (w - first[1]) / first[0]
+    return (_walk(first, x, y, w, top, spacing, out) and
+            _walk(second, x, y + top + spacing, w, h - top - spacing,
+                  spacing, out))
 
 
 def mosaic(photos, opt, progress=None):
-    """Edge to edge layout. Returns the canvas size."""
+    """All arrangements except Grid. Returns (canvas width, height, hole)."""
     spacing, margin = opt["spacing"], opt["margin"]
+    arrangement = opt["arrangement"]
     width, height = opt["width"], opt["height"]
     inner_w, inner_h = width - 2 * margin, height - 2 * margin
-    if inner_w < 1 or inner_h < 1:
+    if inner_w < 2 or inner_h < 2:
         raise LayoutError("The outer margin is larger than the canvas.")
-    keep = 1.0 - opt["balance"] / 100.0
-    weights = [float(p.ow * p.oh) ** keep for p in photos]
-    floor = max(weights) / 30.0
-    weights = [max(w, floor) for w in weights]
-    fav = (opt["fav_size"] / 100.0) ** 2
-    items = [(p, w * fav if p.favourite else w)
-             for p, w in zip(photos, weights)]
-    total = sum(w for _, w in items)
+    ratio = inner_w / float(inner_h)
+    opening = opt["hole"] / 100.0
+    if arrangement == "frame" and len(photos) < 4:
+        raise LayoutError("Frame needs at least 4 photos.")
+    auto_canvas = opt["mode"] == "auto-canvas"
+    if auto_canvas:
+        area = sum(p.ow * p.oh for p in photos) * (opt["resize"] / 100.0) ** 2
+        if arrangement == "frame":
+            area /= 1.0 - opening ** 2
+        inner_w = max(2.0, math.sqrt(area * ratio))
+        inner_h = inner_w / ratio
 
-    rng = random.Random(opt["seed"])
-    trials = max(20, min(600, 60000 // len(photos))) * opt["effort"] // 2
+    trials = max(30, min(800, 80000 // len(photos))) * opt["effort"] // 2
     best, best_cost = None, None
     for trial in range(trials):
-        order = list(items)
-        rng.shuffle(order)
-        tree = _mosaic_tree(order, inner_w / float(inner_h), spacing, rng)
+        rng = random.Random(opt["seed"] * 100003 + trial)
+        if arrangement in ZONED:
+            bands = plan_bands(photos, opt, rng)
+            items = [item for band in bands for item in band]
+            tree = _nested_tree(bands, ratio, spacing, rng)
+        elif arrangement == "frame":
+            items = plan_items(photos, opt, rng)
+            hole_leaf = (ratio, 0.0, "leaf", None, None)
+            tree = _surround(items, ratio, opening, spacing, rng, hole_leaf)
+        else:
+            items = plan_items(photos, opt, rng)
+            tree = _tree(items, ratio, spacing, rng, 0.3)
         a, b = tree[0], tree[1]
         if inner_w - b <= 0:
             continue
-        # How far from the canvas shape, and from the wanted photo sizes?
-        shape = abs(math.log((inner_w - b) / a / inner_h))
-        logs = []
-        stack = [(tree, inner_w, (inner_w - b) / a)]
-        while stack:
-            node, w, h = stack.pop()
-            if w < 1 or h < 1:
-                break
-            if node[2] == "leaf":
-                logs.append((node[3], w * h))
-            elif node[2] == "row":
-                left = node[3][0] * h + node[3][1]
-                stack.append((node[3], left, h))
-                stack.append((node[4], w - left - spacing, h))
-            else:
-                top = (w - node[3][1]) / node[3][0]
-                stack.append((node[3], w, top))
-                stack.append((node[4], w, h - top - spacing))
-        if len(logs) != len(photos):
+        natural_h = (inner_w - b) / a
+        h = natural_h if auto_canvas else min(inner_h, natural_h)
+        w = a * h + b
+        leaves = []
+        if not _walk(tree, 0.0, 0.0, w, h, spacing, leaves):
             continue
-        wanted = dict(items)
-        off = [math.log(area / (wanted[p] / total)) for p, area in logs]
+
+        # How far from the canvas shape, wanted sizes and wanted places?
+        shape = abs(math.log(natural_h / inner_h))
+        wanted = {item[0]: item for item in items}
+        total = sum(item[1] for item in items)
+        off, away, hole_error = [], 0.0, 0.0
+        for p, x, y, pw, ph in leaves:
+            cx, cy = (x + pw / 2.0) / w, (y + ph / 2.0) / h
+            if p is None:
+                hole_error = (abs(pw / w - opening) + abs(ph / h - opening) +
+                              abs(cx - 0.5) + abs(cy - 0.5))
+                continue
+            item = wanted[p]
+            off.append(math.log(pw * ph / (item[1] / total)))
+            away += abs(cx - item[2]) + abs(cy - item[3])
         mean = sum(off) / len(off)
-        spread = math.sqrt(sum((v - mean) ** 2 for v in off) / len(off))
-        cost = 8.0 * shape + spread
+        cost = 8.0 * shape + math.sqrt(
+            sum((v - mean) ** 2 for v in off) / len(off))
+        if arrangement in ZONED:
+            # The innermost band should really be in the middle.
+            core = set(item[0] for item in bands[0])
+            boxes = [leaf for leaf in leaves if leaf[0] in core]
+            mid_x = (min(q[1] for q in boxes) +
+                     max(q[1] + q[3] for q in boxes)) / 2.0 / w
+            mid_y = (min(q[2] for q in boxes) +
+                     max(q[2] + q[4] for q in boxes)) / 2.0 / h
+            cost += 8.0 * (abs(mid_x - 0.5) + abs(mid_y - 0.5))
+        elif arrangement == "balanced" or opt["fav_position"] != "arrangement":
+            cost += 4.0 * away / len(off)
+        cost += 8.0 * hole_error
         if best_cost is None or cost < best_cost:
-            best, best_cost = tree, cost
+            best, best_cost = (leaves, w, h), cost
         if progress and trial % 20 == 0:
             progress(trial / float(trials))
     if best is None:
         raise LayoutError(
-            "No mosaic fits. Reduce the spacing or enlarge the canvas.")
+            "No layout fits: some photos would get no room at all. Reduce "
+            "the spacing or margin, or enlarge the canvas.")
 
-    a, b = best[0], best[1]
-    if opt["mode"] == "auto-canvas":
-        # Canvas sized from the resize %, its height following the layout.
-        area = sum(p.ow * p.oh for p in photos) * (opt["resize"] / 100.0) ** 2
-        inner_w = max(1, int(round(math.sqrt(area * inner_w / inner_h))))
-        w, h = inner_w, (inner_w - b) / a
-        inner_h = int(h + 0.5)
+    leaves, w, h = best
+    if auto_canvas:
+        inner_w, inner_h = int(w + 0.5), int(h + 0.5)
         width, height = inner_w + 2 * margin, inner_h + 2 * margin
-    else:
-        # Keep the canvas; any small mismatch becomes an even border.
-        h = min(inner_h, (inner_w - b) / a)
-        w = a * h + b
-    _mosaic_place(best, margin + (inner_w - w) / 2.0,
-                  margin + max(0.0, inner_h - h) / 2.0, w, h, spacing)
-    return width, height
+    # Any small mismatch with the canvas becomes an even border.
+    dx = margin + max(0.0, inner_w - w) / 2.0
+    dy = margin + max(0.0, inner_h - h) / 2.0
+    hole = None
+    for p, x, y, pw, ph in leaves:
+        x0, y0 = int(x + dx + 0.5), int(y + dy + 0.5)
+        pw = max(1, int(x + dx + pw + 0.5) - x0)
+        ph = max(1, int(y + dy + ph + 0.5) - y0)
+        if p is None:
+            hole = (x0, y0, pw, ph)
+        else:
+            p.x, p.y, p.w, p.h, p.crop = x0, y0, pw, ph, None
+    return width, height, hole
 
 
-def centre_group(photos, width, height):
-    """Put the packed group in the middle of the canvas."""
-    for pos, size, total in (("x", "w", width), ("y", "h", height)):
-        start = min(getattr(p, pos) for p in photos)
-        end = max(getattr(p, pos) + getattr(p, size) for p in photos)
-        shift = (total - start - end) // 2
-        for p in photos:
-            setattr(p, pos, getattr(p, pos) + shift)
+def _grid_cells(photos, cols, span, rows_hint, opt, rng):
+    """Put photos in a grid. Returns ([(photo, col, row, span)], rows)."""
+    used, placed = set(), []
+
+    def free(c, r, size):
+        return all((c + i, r + j) not in used
+                   for i in range(size) for j in range(size))
+
+    def put(p, c, r, size):
+        used.update((c + i, r + j) for i in range(size) for j in range(size))
+        placed.append((p, c, r, size))
+
+    favourites = [p for p in photos if p.favourite] if span > 1 else []
+    others = [p for p in photos if not (span > 1 and p.favourite)]
+    if opt["seed"] != 1:                        # 1 keeps the layer order
+        rng.shuffle(others)
+    if favourites:
+        size = min(span, cols)
+        spots = [(c, r) for r in range(max(1, rows_hint - size + 1))
+                 for c in range(cols - size + 1)]
+        if opt["fav_position"] == "centre":
+            targets = [(0.5, 0.5)] * len(favourites)
+        else:
+            targets = _spread_points(len(favourites), rng)
+        for p, (tx, ty) in zip(favourites, targets):
+            open_spots = [s for s in spots if free(s[0], s[1], size)]
+            if open_spots:
+                c, r = min(open_spots, key=lambda s: (
+                    ((s[0] + size / 2.0) / cols - tx) ** 2 +
+                    ((s[1] + size / 2.0) / rows_hint - ty) ** 2))
+            else:
+                c, r = 0, 1 + max(row for _, row in used)
+            put(p, c, r, size)
+    cell = 0
+    for p in others:
+        while (cell % cols, cell // cols) in used:
+            cell += 1
+        put(p, cell % cols, cell // cols, 1)
+    return placed, 1 + max(row for _, row in used)
 
 
-def summary(photos, width, height):
-    ratios = [p.w / float(p.ow) for p in photos]
-    return {
-        "width": width, "height": height,
-        "min_percent": min(ratios) * 100, "max_percent": max(ratios) * 100,
-        "fill": sum(p.w * p.h for p in photos) * 100.0 / (width * height),
-        "smallest": min(min(p.w, p.h) for p in photos),
-    }
+def box_shape(photos, choice):
+    """Width / height of the Grid boxes."""
+    shapes = sorted(p.ow / float(p.oh) for p in photos)
+    if choice == "square":
+        return 1.0
+    if choice == "landscape":
+        shapes = [v for v in shapes if v > 1.05] or [1.5]
+    elif choice == "portrait":
+        shapes = [v for v in shapes if v < 0.95] or [1 / 1.5]
+    return shapes[len(shapes) // 2]         # the most typical one
+
+
+def grid(photos, opt):
+    """Identical cells. Returns (canvas width, height, None)."""
+    spacing, margin = opt["spacing"], opt["margin"]
+    width, height = opt["width"], opt["height"]
+    inner_w, inner_h = width - 2 * margin, height - 2 * margin
+    shape = box_shape(photos, opt["grid_shape"])
+    exact = opt["grid_shape"] != "auto"
+    fav = opt["fav_size"]
+    span = 1 if fav <= 100 else (3 if fav >= 250 else 2)
+    units = sum(span * span if p.favourite else 1 for p in photos)
+    auto_canvas = opt["mode"] == "auto-canvas"
+    if auto_canvas:
+        area = sum(p.ow * p.oh for p in photos) / float(len(photos))
+        area *= (opt["resize"] / 100.0) ** 2
+        cell_w = max(1, int(round(math.sqrt(area * shape))))
+        cell_h = max(1, int(round(cell_w / shape)))
+
+    lowest = span if any(p.favourite for p in photos) else 1
+    best, best_cost = None, None
+    likely = math.sqrt(units * inner_w / (float(inner_h) * shape))
+    first = max(lowest, min(units, int(likely * 0.7) - 1))
+    last = max(first, min(units, int(likely * 1.4) + 2))
+    for cols in range(first, last + 1):
+        rows_hint = int(math.ceil(units / float(cols)))
+        placed, rows = _grid_cells(photos, cols, span, rows_hint, opt,
+                                   random.Random(opt["seed"]))
+        if auto_canvas:
+            cw, ch = cell_w, cell_h
+            total_w = cols * cw + (cols - 1) * spacing
+            total_h = rows * ch + (rows - 1) * spacing
+            cost = abs(math.log(total_w / float(total_h) *
+                                inner_h / float(inner_w)))
+        else:
+            cw = int((inner_w - (cols - 1) * spacing) // cols)
+            ch = int((inner_h - (rows - 1) * spacing) // rows)
+            if exact:           # keep the chosen shape, as large as fits
+                cw = min(cw, int(ch * shape))
+                ch = min(ch, int(round(cw / shape)))
+            if cw < 2 or ch < 2:
+                continue
+            if exact:
+                cost = -math.log(cw * ch / float(inner_w * inner_h) * units)
+            else:
+                cost = abs(math.log(cw / float(ch) / shape))
+        cost += (cols * rows - units) / float(units)
+        if best_cost is None or cost < best_cost:
+            best, best_cost = (placed, cols, rows, cw, ch), cost
+    if best is None:
+        raise LayoutError(
+            "The grid does not fit. Reduce the spacing or margin, or enlarge "
+            "the canvas.")
+
+    placed, cols, rows, cw, ch = best
+    total_w = cols * cw + (cols - 1) * spacing
+    total_h = rows * ch + (rows - 1) * spacing
+    if auto_canvas:
+        width, height = total_w + 2 * margin, total_h + 2 * margin
+    left, top = (width - total_w) // 2, (height - total_h) // 2
+
+    # A partly filled last row is centred.
+    last = [e for e in placed if e[2] + e[3] - 1 == rows - 1]
+    shift = 0
+    if rows > 1 and all(e[3] == 1 for e in last):
+        shift = (cols - len(last)) * (cw + spacing) // 2
+
+    for p, c, r, size in placed:
+        box_w = size * cw + (size - 1) * spacing
+        box_h = size * ch + (size - 1) * spacing
+        x = left + c * (cw + spacing) + (shift if r == rows - 1 and
+                                         size == 1 else 0)
+        y = top + r * (ch + spacing)
+        sx, sy = box_w / float(p.ow), box_h / float(p.oh)
+        if opt["grid_fit"] == "crop":
+            f = max(sx, sy)
+            p.crop = (max(box_w, int(round(p.ow * f))),
+                      max(box_h, int(round(p.oh * f))))
+            p.x, p.y, p.w, p.h = x, y, box_w, box_h
+        else:
+            f = min(sx, sy)
+            p.crop = None
+            p.w = max(1, min(box_w, int(round(p.ow * f))))
+            p.h = max(1, min(box_h, int(round(p.oh * f))))
+            p.x, p.y = x + (box_w - p.w) // 2, y + (box_h - p.h) // 2
+    return width, height, None
 
 
 def solve(photos, opt, progress=None):
     """Compute the layout. Returns a dictionary describing the result."""
     if not photos:
         raise LayoutError("There are no photo layers to arrange.")
-    if opt["arrangement"] == "mosaic":
-        width, height = mosaic(photos, opt, progress)
-        return summary(photos, width, height)
-    balance(photos, opt["balance"] / 100.0)
-    fav = opt["fav_size"] / 100.0
-    mode = opt["mode"]
-    spacing, margin = opt["spacing"], opt["margin"]
-    width, height = opt["width"], opt["height"]
-    scale = opt["resize"] / 100.0
-
-    def tick(fraction):
-        if progress:
-            progress(fraction)
-
-    best = None
-    if mode == "manual":
-        apply_scale(photos, scale, fav)
-        if not _try_pack(photos, width, height, opt):
-            raise LayoutError(
-                "The photos do not fit on a %d x %d px canvas at %d%%.\n"
-                "Lower the resize percentage, enlarge the canvas, or use "
-                "the 'Auto fit' sizing mode." % (width, height,
-                                                 opt["resize"]))
-        best = _snapshot(photos)
-
-    elif mode == "auto-canvas":
-        aspect = width / float(height)
-        apply_scale(photos, scale, fav)
-        area = sum((p.w + spacing) * (p.h + spacing) for p in photos)
-        if opt["arrangement"] == "frame":
-            area /= max(0.05, 1.0 - (opt["hole"] / 100.0) ** 2)
-        lo = math.sqrt(area * aspect)
-        lo = max(lo, max(p.w for p in photos) + 2 * margin,
-                 (max(p.h for p in photos) + 2 * margin) * aspect)
-        hi = lo
-        for i in range(30):
-            w, h = int(math.ceil(hi)), int(math.ceil(hi / aspect))
-            if _try_pack(photos, w, h, opt):
-                best, width, height = _snapshot(photos), w, h
+    relaxed = False
+    if opt["arrangement"] == "grid":
+        width, height, hole = grid(photos, opt)
+    else:
+        # If a layout cannot be made, try again with more even photo sizes.
+        attempts = [{}, {"balance": max(60, opt["balance"]), "contrast": 200},
+                    {"balance": 100, "contrast": 150, "max_bands": 2},
+                    {"balance": 100, "contrast": 150, "max_bands": 1}]
+        for number, changes in enumerate(attempts):
+            try:
+                width, height, hole = mosaic(
+                    photos, dict(opt, **changes), progress)
                 break
-            lo, hi = hi, hi * 1.15
-            tick(min(0.3, i * 0.03))
-        if best is None:
-            raise LayoutError("Could not find a canvas size for these photos.")
-        for i in range(9):
-            mid = (lo + hi) / 2.0
-            w, h = int(math.ceil(mid)), int(math.ceil(mid / aspect))
-            if _try_pack(photos, w, h, opt):
-                best, width, height, hi = _snapshot(photos), w, h, mid
-            else:
-                lo = mid
-            tick(0.3 + i * 0.07)
-
-    else:  # auto-fit
-        apply_scale(photos, 1.0, fav)
-        if _try_pack(photos, width, height, opt):
-            best, scale = _snapshot(photos), 1.0
-        else:
-            usable = max(1, width - 2 * margin) * max(1, height - 2 * margin)
-            native = sum(p.w * p.h for p in photos)
-            lo, hi = 0.0, min(1.0, math.sqrt(usable / float(native)) * 1.5)
-            for i in range(14):
-                mid = (lo + hi) / 2.0
-                apply_scale(photos, mid, fav)
-                if _try_pack(photos, width, height, opt):
-                    best, scale, lo = _snapshot(photos), mid, mid
-                else:
-                    hi = mid
-                tick(i / 15.0)
-        if best is None:
-            raise LayoutError(
-                "The photos do not fit even when made very small. Reduce the "
-                "spacing or margin, or enlarge the canvas.")
-
-    _restore(photos, best)
-    if opt["spread"]:
-        passes = 4 if len(photos) <= 800 else 1
-        if not spread_out(photos, width, height, opt, passes):
-            _restore(photos, best)
-    elif opt["arrangement"] != "frame":
-        centre_group(photos, width, height)
-    tick(1.0)
-    return summary(photos, width, height)
+            except LayoutError:
+                if number == len(attempts) - 1:
+                    raise
+        relaxed = number > 0
+    if progress:
+        progress(1.0)
+    ratios = [(p.crop[0] if p.crop else p.w) / float(p.ow) for p in photos]
+    return {
+        "width": width, "height": height, "hole": hole,
+        "arrangement": opt["arrangement"], "relaxed": relaxed,
+        "min_percent": min(ratios) * 100, "max_percent": max(ratios) * 100,
+        "fill": sum(p.w * p.h for p in photos) * 100.0 / (width * height),
+        "smallest": min(min(p.w, p.h) for p in photos),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -631,7 +585,9 @@ def read_options(config):
     names = {
         "mode": "sizing-mode", "arrangement": "arrangement",
         "resize": "resize-percent", "balance": "balance",
-        "spacing": "spacing", "margin": "margin", "spread": "spread-gaps",
+        "contrast": "centre-contrast", "grid_fit": "grid-fit",
+        "grid_shape": "grid-shape",
+        "spacing": "spacing", "margin": "margin",
         "hole": "frame-opening", "fav_size": "favourite-size",
         "fav_position": "favourite-position", "effort": "effort",
         "seed": "seed", "width": "canvas-width", "height": "canvas-height",
@@ -696,8 +652,12 @@ def build(source, photos, result, config):
                 layer.set_name(photo.key.get_name())
                 layer.set_visible(True)
                 layer.set_color_tag(photo.key.get_color_tag())
-            if (layer.get_width(), layer.get_height()) != (photo.w, photo.h):
-                layer.scale(photo.w, photo.h, False)
+            new_w, new_h = photo.crop or (photo.w, photo.h)
+            if (layer.get_width(), layer.get_height()) != (new_w, new_h):
+                layer.scale(new_w, new_h, False)
+            if (new_w, new_h) != (photo.w, photo.h):     # Grid, crop
+                layer.resize(photo.w, photo.h, -((new_w - photo.w) // 2),
+                             -((new_h - photo.h) // 2))
             layer.set_offsets(photo.x, photo.y)
             Gimp.progress_update((i + 1) / float(len(photos)))
 
@@ -735,6 +695,12 @@ def describe(photos, result, dpi):
     if result["max_percent"] > 100.5:
         text += ("\nSome photos are enlarged and may look soft: use a smaller "
                  "canvas or Auto canvas.")
+    if result["relaxed"]:
+        text += ("\nPhoto sizes were evened out to make this layout fit. Less "
+                 "spacing gives a truer result.")
+    if result["arrangement"] == "rings" and len(photos) < RINGS_MINIMUM:
+        text += ("\nRings need about %d photos or more to be clearly visible."
+                 % RINGS_MINIMUM)
     return text
 
 
@@ -787,12 +753,30 @@ def preview_dialog(photos, result, dpi):
     return {1: "back", 2: "shuffle"}.get(response, "cancel")
 
 
+def relevant_settings(config):
+    """Which settings have an effect with the current choices."""
+    arrangement = config.get_property("arrangement")
+    return {
+        "centre-contrast": arrangement in ZONED,
+        "frame-opening": arrangement == "frame",
+        "grid-shape": arrangement == "grid",
+        "grid-fit": arrangement == "grid",
+        "balance": arrangement in ("mosaic", "balanced", "frame"),
+        "resize-percent":
+            config.get_property("sizing-mode") == "auto-canvas",
+        "favourite-position": arrangement != "frame",
+    }
+
+
 def settings_dialog(procedure, config):
+    """Returns None (cancel), 'build' or 'preview'."""
     dialog = GimpUi.ProcedureDialog.new(procedure, config, "Collage Montage")
+    dialog.set_ok_label("_Build collage")
     for name in ("canvas-width", "canvas-height", "resize-percent",
-                 "balance", "spacing", "margin", "frame-opening",
-                 "favourite-size"):
+                 "balance", "centre-contrast", "spacing", "margin",
+                 "frame-opening", "favourite-size"):
         dialog.get_scale_entry(name, 1.0)
+
     # One tab per group, so the window stays short enough for any screen.
     tabs = (
         ("canvas", "Canvas", [
@@ -802,11 +786,11 @@ def settings_dialog(procedure, config):
             "sizing-mode", "resize-percent", "balance", "interpolation",
             "include-hidden"]),
         ("layout", "Layout", [
-            "arrangement", "frame-opening", "spacing", "margin",
-            "spread-gaps"]),
-        ("extras", "Favourites and preview", [
-            "favourite-size", "favourite-position", "effort", "seed",
-            "show-preview"]),
+            "arrangement", "centre-contrast", "frame-opening", "grid-shape",
+            "grid-fit",
+            "spacing", "margin"]),
+        ("extras", "Favourites and variation", [
+            "favourite-size", "favourite-position", "effort", "seed"]),
     )
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
@@ -815,6 +799,17 @@ def settings_dialog(procedure, config):
                          [tab + "-title" for tab, _, _ in tabs],
                          [tab + "-page" for tab, _, _ in tabs])
     dialog.fill(["tabs"])
+
+    wants_preview = [False]
+
+    def ask_preview(_button):
+        wants_preview[0] = True
+        dialog.response(Gtk.ResponseType.OK)
+
+    button = Gtk.Button.new_with_mnemonic("_Preview")
+    button.connect("clicked", ask_preview)
+    dialog.get_content_area().pack_start(button, False, False, 6)
+    button.show()
 
     busy = [False]
 
@@ -834,16 +829,27 @@ def settings_dialog(procedure, config):
             config.set_property("preset", "custom")
             busy[0] = False
 
+    def grey_out(*_args):
+        for name, useful in relevant_settings(config).items():
+            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            if widget:
+                widget.set_sensitive(useful)
+
     preset_changed()
+    grey_out()
     handlers = [config.connect("notify::" + n, preset_changed)
                 for n in ("preset", "orientation", "dpi")]
     handlers += [config.connect("notify::" + n, slider_moved)
                  for n in ("canvas-width", "canvas-height")]
+    handlers += [config.connect("notify::" + n, grey_out)
+                 for n in ("arrangement", "sizing-mode")]
     accepted = dialog.run()
     for handler in handlers:
         config.disconnect(handler)
     dialog.destroy()
-    return accepted
+    if not accepted:
+        return None
+    return "preview" if wants_preview[0] else "build"
 
 
 def run(procedure, run_mode, image, drawables, config, data):
@@ -856,9 +862,12 @@ def run(procedure, run_mode, image, drawables, config, data):
         GimpUi.init(PROC_NAME)
 
     ask = interactive
+    action = "build"
     while True:
-        if ask and not settings_dialog(procedure, config):
-            return finish(Gimp.PDBStatusType.CANCEL)
+        if ask:
+            action = settings_dialog(procedure, config)
+            if action is None:
+                return finish(Gimp.PDBStatusType.CANCEL)
 
         layers = collect_layers(image.get_layers(),
                                 config.get_property("include-hidden"))
@@ -877,7 +886,7 @@ def run(procedure, run_mode, image, drawables, config, data):
             ask = True
             continue
 
-        if interactive and config.get_property("show-preview"):
+        if action == "preview":
             choice = preview_dialog(photos, result,
                                     config.get_property("dpi"))
             if choice == "cancel":
@@ -959,31 +968,41 @@ class CollageMontage(Gimp.PlugIn):
         integer("canvas-height", "Canvas height (px)", 100, MAX_SIDE, 7016)
         choice("sizing-mode", "Sizing mode", [
             ("auto-fit", "Auto fit: keep canvas, calculate resize"),
-            ("auto-canvas", "Auto canvas: keep resize %, calculate size"),
-            ("manual", "Manual: keep canvas and resize %")], "auto-fit",
+            ("auto-canvas", "Auto canvas: average resize % sets the size")],
+            "auto-fit",
             "Auto canvas keeps the shape of the chosen canvas")
-        integer("resize-percent", "Resize photos (%)", 1, 100, 100,
-                "Used by Auto canvas and Manual")
+        integer("resize-percent", "Average resize (%)", 1, 100, 50,
+                "Used by Auto canvas")
         integer("balance", "Size balancing (%)", 0, 100, 0,
-                "0 keeps relative sizes, 100 makes areas about equal")
+                "For Mosaic, Balanced and Frame. 0 keeps relative sizes, "
+                "100 makes areas about equal")
         choice("interpolation", "Resize quality", [
             ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
             ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
         choice("arrangement", "Arrangement", [
-            ("mosaic", "Mosaic: edge to edge, sizes adapt"),
+            ("mosaic", "Mosaic: free"),
             ("small-centre", "Small in the centre"),
             ("big-centre", "Big in the centre"),
-            ("rings", "Rings"), ("balanced", "Balanced"),
+            ("rings", "Rings (60 photos or more)"),
+            ("balanced", "Balanced: big photos spread out"),
             ("frame", "Frame (empty centre)"),
-            ("random", "Random")], "mosaic")
+            ("grid", "Grid: identical boxes")], "mosaic")
+        integer("centre-contrast", "Size contrast (%)", 150, 500, 300,
+                "Largest against smallest, for the centre and ring layouts")
         integer("frame-opening", "Frame opening (%)", 10, 80, 45,
                 "Size of the empty centre, for Frame only")
-        integer("spacing", "Space between photos (px)", 0, 100, 10)
+        choice("grid-shape", "Grid box shape", [
+            ("auto", "Auto: follows most photos"),
+            ("landscape", "Landscape"), ("portrait", "Portrait"),
+            ("square", "Square")], "auto")
+        choice("grid-fit", "Grid fit", [
+            ("borders", "Borders: whole photo"),
+            ("crop", "Crop: fill the box")], "borders")
+        integer("spacing", "Space between photos (px)", 0, 500, 10)
         integer("margin", "Outer margin (px)", 0, 500, 20)
-        boolean("spread-gaps", "Spread photos over the whole canvas", False,
-                "Not used by Mosaic")
         integer("favourite-size", "Favourite size (%)", 100, 300, 150,
-                "Layers with any colour tag are favourites")
+                "Layers with any colour tag are favourites. 150 = about 1.5 "
+                "times wider and taller")
         choice("favourite-position", "Favourite position", [
             ("arrangement", "Follow the arrangement"),
             ("centre", "Centre"), ("spread", "Spread evenly")],
@@ -999,7 +1018,6 @@ class CollageMontage(Gimp.PlugIn):
                 "Higher tries more layouts and takes longer")
         integer("seed", "Layout variation", 0, 9999, 1,
                 "Change the number for a different layout")
-        boolean("show-preview", "Show preview before building", False)
         return proc
 
 
