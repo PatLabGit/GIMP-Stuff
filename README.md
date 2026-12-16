@@ -19,6 +19,11 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 - **[Guides Grid](./guides-grid-gimp3/)**: GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
 - **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export ALL opened images at once! Especially useful after a slice, and 100s opened images.
 - **[Combine-Overlay Background](pxl-combine-overlay-bg):** Four tools that combine the **bottom layer** of your image (the background) with each of the other layers. They are particularly useful for creating animation frames that share the same background, or preparing layers for effects such as G'MIC 3D Lathing.
+### 🖼️ Collage Montage
+
+> Turn your image layers into photo collages. Automatically arrange, resize and balance photos into different layouts, with plenty of control over the final composition.
+
+* **[Collage Montage](./collage-montage/):** A GIMP 3 plugin for creating photo collages from existing image layers.
 
 ### 🔊 Audio-SWARM
 
@@ -39,7 +44,7 @@ For the yearly calendar, you can choose which months to include, even across two
 #### Individual calendar scripts: Reference only
 
 The following scripts are also updated for GIMP 3 and kept for reference.
-They're actually where I started this whole update process, use **calendars all-in-one**.
+They're actually where I started this whole update process, use **calendars all-in-one** instead.
 
 - **[Calendar GIMP 3](./calendar-gimp3/)**: Individual calendar script.
 - **[Papercraft Calendar (Dodecahedron)](./calendar-papercraft-dodecahedron-gimp3/)**: Generates a printable papercraft dodecahedron calendar.
