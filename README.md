@@ -51,7 +51,7 @@ They're actually where I started this whole update process, use **calendars all-
 
 ### 🪙 Spinning Coin Animation
 
-A ported GIMP 3 plug-in that creates a spinning coin animation from three layers, I also added many features/options:
+> A ported GIMP 3 plug-in that creates a spinning coin animation from three layers, I also added many features/options:
 
 - **Top Layer:** The front face of the coin.
 - **Middle Layer:** The back face of the coin.
