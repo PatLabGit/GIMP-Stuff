@@ -49,6 +49,14 @@ They're actually where I started this whole update process, use **calendars all-
 - **[Calendar GIMP 3](./calendar-gimp3/)**: Individual calendar script.
 - **[Papercraft Calendar (Dodecahedron)](./calendar-papercraft-dodecahedron-gimp3/)**: Generates a printable papercraft dodecahedron calendar.
 
+### 🪙 Spinning Coin Animation
+
+A ported GIMP 3 plug-in that creates a spinning coin animation from three layers, I also added many features/options:
+
+- **Top Layer:** The front face of the coin.
+- **Middle Layer:** The back face of the coin.
+- **Bottom Layer:** The pattern used for the coin's outer edge.
+
 ## ✅ Compatibility
 
 Tools are developed or updated for GIMP 3. Compatibility requirements and installation instructions are provided in their respective project folders.
