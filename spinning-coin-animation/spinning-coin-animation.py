@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BA_SPINNING_COIN_ANIM  --  port to GIMP 3.x (written for 3.2.x)
+Spinning Coin Animation  --  a GIMP 3.x plug-in 
+(written for 3.2.x) by Patrice Laborda (PixLab), 2026/12/14.
+Download at https://github.com/PatLabGit/GIMP-Stuff
 
 Creates the frames for a spinning coin animation in a NEW image.
-Original (GIMP 2.x, Python-Fu) by Brian Andersen, July 2017.
-Ported with new options to GIMP 3.x (written for 3.2.x) by Patrice Laborda (PixLab), 2026/12/14.
-Download at https://github.com/PatLabGit/GIMP-Stuff 
-=======================================================================
-LAYER SETUP (top -> bottom in the Layers dialog)
+
+Credits: the idea, the three-layer coin setup and the Map Object cylinder
+settings come from Brian Andersen's 2017 spinning coin script for GIMP 2.10
+This is a new plug-in written for the GIMP 3 API, not a port of that script.
+
+=========================================================================
+            LAYER SETUP (top -> bottom in the Layers dialog)
+=========================================================================
+
   1. Top layer     = the FRONT of the coin
   2. Middle layer  = the BACK of the coin
   3. Bottom layer  = pattern for the coin's outer EDGE
                      (use a vertical gradient; horizontal gives moire)
-=======================================================================
+=========================================================================
+
 Your image is never modified: the plug-in works on a copy and opens the
 finished frames (and only the frames) in a new image.
 
@@ -27,6 +34,18 @@ It is SLOW: Map Object runs once per frame.
 
 EXPORT TIP: for a transparent coin, export the new image as GIF/WebP with
 "As animation" and the frame disposal set to "One frame per layer (replace)".
+
+=========================================================================
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+========================================================================
 """
 
 import sys
@@ -43,10 +62,13 @@ gi.require_version("Gegl", "0.4")
 from gi.repository import Gegl  # noqa: E402
 from gi.repository import GLib, GObject  # noqa: E402
 
-PROC_NAME = "ba-spinning-coin-anim"
+PROC_NAME = "spinning-coin-animation"
+
+# Shown in GIMP's Procedure Browser.
+AUTHOR = "Patrice Laborda (PixLab)"
 MAP_OBJECT_PROC = "plug-in-map-object"
 
-# Original developer's values.
+# Default coin size: the safe margin used in Brian Andersen's script.
 DEFAULT_COIN_SIZE = 0.25
 MAX_COIN_SIZE = 0.45
 
@@ -64,19 +86,26 @@ def _wrap(angle):
     return angle if angle <= 180 else angle - 360
 
 
-def frame_angles(step, out_of_phase, right_to_left):
-    """Rotation angles for one full turn.
+def frame_angles(step, out_of_phase, right_to_left, starts, turns):
+    """(x, y, z) rotation angles for every frame of one loop.
 
-    Left to right is the original order. Out of phase starts 90 degrees
-    further on (the original started at 100 with 10 degree steps).
-    Right to left mirrors every angle, so the coin turns the other way.
+    Each axis has a start angle and a whole number of turns per loop, so the
+    animation closes seamlessly and any mix of axes can move at once.
+    Defaults (starts 90/0/0, turns 0/0/1) are the original upright spin.
+    Out of phase shifts the whole animation 90 degrees in time (the original
+    started at 100 with 10 degree steps). Right to left reverses the time
+    direction, so every turning axis goes the other way; start angles stay.
     """
     count = 360 // step
-    start = step + 90 if out_of_phase else 0
-    angles = [_wrap(start + step * i) for i in range(count)]
-    if right_to_left:
-        angles = [_wrap(-a) for a in angles]
-    return angles
+    sign = -1 if right_to_left else 1
+    offset = step + 90 if out_of_phase else 0
+    frames = []
+    for i in range(count):
+        sweep = sign * (offset + step * i)
+        frames.append(
+            tuple(_wrap(starts[k] + turns[k] * sweep) for k in range(3))
+        )
+    return frames
 
 
 def _prop_names(config):
@@ -186,7 +215,7 @@ def describe_config(config):
     return "\n".join(lines)
 
 
-def build_config(proc, image, layer, top, bot, angle_z, coin_size, missing):
+def build_config(proc, image, layer, top, bot, angles, coin_size, missing):
     """Build the Map Object config for one frame."""
     config = proc.create_config()
 
@@ -207,7 +236,7 @@ def build_config(proc, image, layer, top, bot, angle_z, coin_size, missing):
         _set_required(config, ["second-axis-" + axis, "secondaxis-" + axis], v, missing)
 
     # rotation
-    for axis, v in zip("xyz", (90.0, 0.0, float(angle_z))):
+    for axis, v in zip("xyz", [float(a) for a in angles]):
         _set_required(
             config, ["rotation-angle-" + axis, "rotationangle-" + axis, "alpha"], v, missing
         )
@@ -270,6 +299,24 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
         dialog = GimpUi.ProcedureDialog.new(
             procedure, config, "Spinning Coin Animation"
         )
+        dialog.set_default_size(650, -1) # Dialog opening size
+        
+        # Show a slider next to every number field. Widgets created here
+        # are reused by fill(); on any problem fall back to plain fields.
+        for prop in (
+            "coin-size",
+            "start-x",
+            "start-y",
+            "start-z",
+            "turns-x",
+            "turns-y",
+            "turns-z",
+            "frame-delay",
+        ):
+            try:
+                dialog.get_scale_entry(prop, 1.0)
+            except Exception:
+                pass
         dialog.fill(None)
         if not dialog.run():
             dialog.destroy()
@@ -288,6 +335,8 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
     flip_back = config.get_property("flip-back")
     coin_size = config.get_property("coin-size")
     delay_ms = int(config.get_property("frame-delay"))
+    starts = tuple(float(config.get_property("start-" + a)) for a in "xyz")
+    turns = tuple(int(config.get_property("turns-" + a)) for a in "xyz")
 
     if len(image.get_layers()) < 3:
         return _error(
@@ -311,7 +360,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
     source_layers = list(work.get_layers())  # top-most first
     top, bot, edge = source_layers[0], source_layers[1], source_layers[2]
 
-    angles = frame_angles(step, out_of_phase, right_to_left)
+    angles = frame_angles(step, out_of_phase, right_to_left, starts, turns)
     total = len(angles)
 
     Gimp.progress_init("Spinning coin")
@@ -323,9 +372,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
             bot.transform_flip_simple(Gimp.OrientationType.VERTICAL, True, 0.0)
 
         for n, angle in enumerate(angles):
-            Gimp.progress_set_text(
-                "Frame %d of %d (angle %d\u00b0)" % (n + 1, total, angle)
-            )
+            Gimp.progress_set_text("Frame %d of %d" % (n + 1, total))
 
             name = "Frame %02d" % (n + 1)
             if delay_ms > 0:
@@ -359,7 +406,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
                 except Exception:
                     pass
                 msg = (
-                    "Map Object failed at frame %d of %d (angle %d).\n"
+                    "Map Object failed at frame %d of %d (angles X/Y/Z = %s).\n"
                     "Status: %s\nMessage: %s\nArguments sent:\n%s"
                     % (
                         n + 1,
@@ -412,7 +459,7 @@ class SpinningCoin(Gimp.PlugIn):
             "image.",
             name,
         )
-        procedure.set_attribution("Brian Andersen", "Brian Andersen", "July 2017")
+        procedure.set_attribution(AUTHOR, AUTHOR, "2026")
 
         # Degrees per step (with the resulting frame count in the label).
         step_choice = Gimp.Choice.new()
@@ -452,6 +499,31 @@ class SpinningCoin(Gimp.PlugIn):
             DEFAULT_COIN_SIZE,
             GObject.ParamFlags.READWRITE,
         )
+
+        # Free 3D rotation: a start angle and whole turns per loop per axis.
+        for axis, default in (("x", 90.0), ("y", 0.0), ("z", 0.0)):
+            procedure.add_double_argument(
+                "start-" + axis,
+                "Start angle %s (\u00b0)" % axis.upper(),
+                "Rotation about the %s axis at the first frame. The original "
+                "upright coin is X 90, Y 0, Z 0." % axis.upper(),
+                -180.0,
+                180.0,
+                default,
+                GObject.ParamFlags.READWRITE,
+            )
+        for axis, default in (("x", 0), ("y", 0), ("z", 1)):
+            procedure.add_int_argument(
+                "turns-" + axis,
+                "Turns around %s per loop" % axis.upper(),
+                "Whole turns about the %s axis during one loop (negative = "
+                "reverse, 0 = holds still). Mix several axes for a tumbling "
+                "coin; whole numbers keep the loop seamless." % axis.upper(),
+                -4,
+                4,
+                default,
+                GObject.ParamFlags.READWRITE,
+            )
 
         procedure.add_boolean_argument(
             "flip-back",

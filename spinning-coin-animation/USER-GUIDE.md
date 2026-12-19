@@ -2,10 +2,6 @@
 
 A GIMP 3 plug-in that turns three layers into the frames of a spinning coin animation.
 
-Original script (GIMP 2.x) by Brian Andersen, July 2017. 
-Ported with new options to GIMP 3.x (written for 3.2.x) by Patrice Laborda (PixLab), 2026/12/14.
-Download at https://github.com/PatLabGit/GIMP-Stuff 
-
 ---
 
 ## 1. Installing
@@ -32,9 +28,9 @@ Your image needs **three layers**, in this order from top to bottom in the Layer
 
 | Position | Layer | What it holds |
 |----------|-------|---------------|
-| Top | Front | The front face of the coin |
-| Middle | Back | The back face of the coin |
-| Bottom | Edge | The pattern for the outer edge of the coin |
+| Top Layer | Front | The front face of the coin |
+| Middle Layer | Back | The back face of the coin |
+| Bottom Layer | Edge | The pattern for the outer edge of the coin |
 
 Tips:
 - For the edge, use a **vertical** gradient or pattern. A horizontal one gives a moire effect.
@@ -82,6 +78,27 @@ Only values that divide 360 evenly are offered, so the animation loops without a
 
 ### Coin size
 How large the coin is in the frame. The default (0.25) is the safe margin from the original script. Larger coins fill more of the image but may be clipped at the edges as they turn. The maximum is 0.45. Preview the result before rendering a long animation.
+
+### Free 3D rotation (advanced)
+Each of the three axes has two settings:
+
+- **Start angle X / Y / Z (°):** the orientation of the coin in the first frame, from -180° to 180°.
+- **Turns around X / Y / Z per loop:** how many whole turns that axis makes during one loop, from -4 to 4. Negative reverses that axis, and 0 holds it still.
+
+The defaults (start X 90°, Y 0°, Z 0°; turns X 0, Y 0, Z 1) give the classic upright spin, exactly as before.
+
+Ideas to try:
+- Turns Z = 1 and Y = 1: the coin spins and wobbles at the same time.
+- Turns X = 1 and Z = 0: the coin flips end over end, like a toss.
+- Turns X = 1, Y = 1, Z = 1: a free tumble on all three axes.
+- Change only the **start angles** to spin the coin at a slant.
+
+Notes:
+- Whole turns keep the loop seamless. That is why fractions are not offered.
+- The angles are applied by the Map Object filter in its own fixed order, so mixing axes can look different from what you expect. Experiment, and use a larger **Smoothness** step (fewer frames) while testing.
+- Several turns in one loop with big steps can look jumpy. Use smaller steps (more frames) for fast tumbling.
+- **Spin direction** reverses every turning axis. **Start 90° out of phase** shifts the whole animation in time.
+- The **Flip back layer** setting was chosen for the upright start. If the back of the coin looks wrong in a tilted setup, toggle it.
 
 ### Flip back layer (horizontal + vertical)
 On by default. Flips the middle layer both ways before rendering, so the back of the coin does not look inverted. It only affects the working copy, not your original image. Turn it off if your back artwork already looks right.
@@ -133,5 +150,8 @@ This is cosmetic. The Map Object plug-in shows its own message in the same place
 
 ## Credits
 
-Original script by Brian Andersen (2017). 
-GIMP 3 port and extensions by Patrice Laborda (PixLab) adding: new-image output, spin direction, coin size, smoothness/number of frames, auto flip tail side, frame delay, whatnot.
+The idea, the three-layer coin setup and the Map Object cylinder settings come from Brian Andersen's 2017 spinning coin script for GIMP 2.
+This is a new plug-in written by Patrice Laborda (PixLab) for the GIMP 3 API, not a port of that script.
+
+Added in this plug-in: new-image output, spin direction, coin size, smoothness, frame delay option, free 3D rotation, options dialog with sliders.
+
