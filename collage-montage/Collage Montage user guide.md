@@ -1,0 +1,183 @@
+# Collage Montage: quick guide
+
+A GIMP 3 plug-in that turns **all the layers of an image into a photo collage** or a **contact sheet**. Nothing is cropped or stretched (except Grid with *Crop* and *Cut to shape*), and the gaps between photos are exact.
+
+It adds two menu entries, both in **Filters > Combine**:
+- **Collage Montage...** for collages.
+- **Contact Sheet...** for captioned thumbnail pages (see section 10).
+
+---
+
+## 1. Install (once)
+
+1. In GIMP: **Edit > Preferences > Folders > Plug-ins**. Note your personal folder.
+2. Inside it, create a folder named like the file (without `.py`), and put the file in it. Example: `collage-montage/collage-montage.py`.
+3. Linux / macOS only: make the file executable (`chmod +x collage-montage.py`).
+4. Restart GIMP.
+
+## 2. Use (30 seconds)
+
+1. **File > Open as Layers...** and pick your photos. One photo = one layer.
+2. **Filters > Combine > Collage Montage...**
+3. Pick a canvas (for example **A2**), keep the other settings, click **Preview**.
+4. Happy? Click **Build collage**. A new image opens. Your original layers are untouched.
+
+---
+
+## 3. Choose an arrangement
+
+| Arrangement | What you get | Good for |
+|---|---|---|
+| **Mosaic** | Photos edge to edge, no holes. Sizes adapt. | Almost everything (the default) |
+| **Small in the centre** | Small photos in the middle, bigger ones towards the edges | A focus on the centre |
+| **Big in the centre** | The reverse | Big photos as the focal point |
+| **Rings** | Bands around the centre: medium-large, medium, little, then large at the edge | 60 photos or more |
+| **Balanced** | The big photos spread evenly | A varied look |
+| **Frame** | Photos around the edge, **empty centre** | A title or a picture you add yourself |
+| **Grid** | Identical boxes, like stamps on a sheet | A tidy, regular look |
+| **Scattered prints** | Overlapping photos, a little turned, like prints on a table | A relaxed, natural look |
+
+**Rings** needs about 60 photos or more. With fewer, don't expect clear rings.
+
+---
+
+## 4. The settings, tab by tab
+
+Settings that don't apply to your choices are **greyed out**. That's normal.
+
+### Canvas
+- **Output:** *New image* (safe, default) or *Rearrange this image*.
+- **Canvas preset:** A0 to A4, screen sizes (square, Full HD, 4K) or *Custom*.
+- **Orientation, DPI, width, height:** the sliders switch the preset to *Custom*.
+- **Add a background colour / Background colour:** the colour behind the photos.
+- **Split into pages:** *No*, *By photos per page*, or *By number of pages*. See section 7.
+- **Flatten when done:** merges everything into one layer. Leave it off if you want to fine tune single photos afterwards. Several pages are always flattened.
+
+### Photos & Layout
+- **Arrangement:** see above.
+- **Size contrast:** how different the sizes are, for the centre layouts and Rings.
+- **Frame opening:** size of the empty centre (Frame only).
+- **Grid box shape / Grid fit:** *Auto, Landscape, Portrait or Square* boxes. *Borders* keeps the whole photo, *Crop* fills the box and cuts the edges.
+- **Space between photos:** 0 to 500 px.
+- **Outer margin:** 0 to 500 px.
+- **Photos sizing mode:**
+  - **Auto fit:** the canvas stays as you set it, the photos are shrunk to fit. *Best for print.*
+  - **Auto canvas:** the photo size sets the canvas size.
+- **Photo size (% of original):** used by Auto canvas. **100% = original size = a huge canvas.** 25% is a quarter as wide and tall.
+- **Size balancing:** 0% keeps the relative sizes, 100% makes areas about equal. For very mixed photos (DSLR next to old phone), try 50 to 70%.
+- **Resize quality:** None, Linear, **Cubic** (default), NoHalo, LoHalo. NoHalo and LoHalo are slower but sharper.
+- **Include hidden layers:** off by default.
+
+### Photo style
+- **Tilt:** off, the same angle for all photos, or a random angle for each (up to 15 degrees). 90 degrees turns the photos with no loss of space.
+- **Rounded corners:** the radius is a percentage of the shorter side. 50% makes circles from square photos.
+- **Border width and colour:** a frame around each photo.
+- **Shadow:** off by default. Opacity, direction, distance and softness. Slower with many photos.
+
+### Shapes and overlap
+- **Fill a shape:** the photos fill an outline. Choose where the shape comes from (section 6).
+- **Shape filling:** *Tidy rows* (best with 100 photos or more) or *Scattered prints* (30 photos or more).
+- **Shape edge:** *Whole photos* (nothing is cut) or *Cut to shape* (photos reach the edge and are trimmed to the outline).
+- **Order along the path, Turn photos to follow the path, Spread across the path:** for the path line (section 6).
+- **Overlap, Rotation, Allow photos outside the canvas:** for Scattered prints.
+- **Flatten when done:** for Scattered prints and shapes, ticked by default.
+
+### Favourites and variation
+- **Favourite size:** a favourite is made larger (150 = about 1.5 times wider and taller).
+- **Favourite position:** follow the arrangement, centre, or spread evenly.
+- **Optimisation effort:** higher tries more layouts, and takes longer.
+- **Seed number (0 to 999999):** changes the random part of the layout. The same seed, photos and settings give the same result. Reshuffle in the Preview adds 1 to it. It is also saved in the image comment of the result.
+
+---
+
+## 5. Favourites: mark them with a colour
+
+In the Layers panel, **right-click a layer > Color Tag** and choose **any colour**. Every colour-tagged layer is a favourite. No renaming needed.
+In Scattered prints, favourites are always on top.
+
+---
+
+## 6. Shapes: fill an outline with photos
+
+Choose the source under **Fill a shape** (tab *Shapes and overlap*). The result always opens as a new image.
+
+| Source | How to prepare it |
+|---|---|
+| **The current selection** | Make any selection (Free Select, Ellipse...). |
+| **The path, as a shape** | Draw a closed path, select it in the Paths panel. If none is selected, the first visible path is used. |
+| **The top layer: its opaque part** | Put the shape layer **last in the stack (at the top)**. It needs transparent areas: the photos fill the opaque part. It is **not** used as a photo. An opaque layer gives an error message. |
+| **The path, as a line** | Draw a path (open or closed). The photos sit along it. The **first point you drew** is where the photos start. |
+
+Then:
+- **Tidy rows:** neat rows following the outline. On a path line: one row of equal-height photos.
+- **Scattered prints:** loose and overlapping. On a path line, **Spread across the path** sets how far the photos wander sideways.
+- **Order along the path** (path line): *Bottom to top* or *Top to bottom* of the layer stack, or *Random* (follows the seed).
+- **Cut to shape** needs a smooth edge: use a shape at least a few hundred pixels wide.
+
+Tips: Tidy rows fills about 70 to 80% of a shape, because the rows stay straight. A very thin shape with many photos gives a "too small" message: use a bigger canvas or fewer photos.
+
+---
+
+## 7. Pages
+
+Set **Split into pages** on the Canvas tab for many photos (by photos per page, or by number of pages).
+- **Photos on the pages:** *In layer order* or *Mixed* (every page gets a similar mix of big and small photos).
+- Each page opens as its own **flattened** image, named "Collage, page i of N".
+- **Warning:** every new page window takes the focus while the plug-in works. **Don't run the plug-in again** and don't click around in the new windows until it has finished. To watch the progress bar, click the original image.
+- The Preview has **Previous page / Next page** buttons.
+- The limit is 50 pages.
+
+---
+
+## 8. Buttons
+
+- **Preview:** shows the layout as coloured rectangles, with the final size, how much the photos are resized and the memory needed. The window can be enlarged. Red outlines are favourites. Shadows are not drawn in the Preview.
+  - **Reshuffle:** a different layout.
+  - **Back to settings:** returns to the tab you were on.
+  - **Build collage:** creates the image.
+- **Build collage** (settings window): builds without a preview.
+
+---
+
+## 9. Tips
+
+- **For print:** use **Auto fit** with a paper preset. At 300 DPI, 10 px is less than 1 mm, so try 30 to 60 px for a visible gap.
+- **For sharing online:** use the screen presets.
+- **Huge image warning:** above about 300 megapixels you get a popup with the size. Choose **Back to settings** and lower the photo size, use a smaller canvas, or use Auto fit.
+- **"Some photos were enlarged, up to 139%":** this message in the Error Console means small photos had to be enlarged to fill their space and may look soft. Use a smaller canvas or Auto canvas. Photos are only enlarged when the canvas is big compared with the photos. Under 100% means all are reduced.
+- **A big gap around a photo:** its layer may have invisible transparent borders. Use **Layer > Crop to Content**.
+- **Hide layers that aren't photos** (for example a background layer), or they will be placed as photos. The exception is the shape layer, which must be the top layer.
+- **Not enough room:** the plug-in first evens out photo sizes and says so in the Preview. Less spacing gives a truer result.
+- **Settings feel stuck?** In the settings window: **Reset > Factory Defaults**.
+
+---
+
+## 10. Contact Sheet
+
+**Filters > Combine > Contact Sheet...** makes captioned pages of equal boxes, like a photographer's proof sheet. Each page is a new flattened image, named "Contact sheet, page i of N". The same warning as in section 7 applies: let it finish.
+
+**Page tab**
+- **Page size:** A0 to A6, US Letter, Legal, Tabloid, Executive, screen sizes (HD, Full HD, QHD, UHD 4K, 8K, square) or *Custom*. Orientation, DPI, width and height work like the collage.
+- **Page colour, outer margin, space between boxes.**
+
+**Photos tab**
+- **Columns and Rows.**
+- **Pages:** *As many as needed* (columns x rows photos per page), or *A number of pages* (the rows are worked out for you).
+- **One photo per page, repeated to fill the grid:** every page shows one photo again and again. 40 photos make 40 pages.
+- **Photo order:** layer order (top first), bottom first, or by layer name (A to Z, Z to A).
+- **Resize quality, Include hidden layers.**
+
+**Text tab**
+- **Caption: layer name** (the file name), with **Show the extension** to keep the `.jpg`.
+- **Caption: number x / out of y**, for example `12 / 194`.
+- **Caption size, font, text colour.** Long names are shortened in the middle.
+- **Title** at the top of each page (leave empty for none), and **Title size**.
+- **Footer: Page i of N.**
+
+Photos are never cropped: each one fits its box, bottom-aligned above its caption. The limit is 100 pages.
+
+---
+
+## 11. If something goes wrong
+
+Open **Windows > Dockable Dialogs > Error Console** and send the exact message, with your settings and the number of photos.
