@@ -27,7 +27,7 @@ It adds two commands under **Filters → Combine**:
 10. [Multiple Pages](#10-working-with-multiple-pages)
 11. [Preview and Build Controls](#11-preview-and-build-controls)
 12. [Practical Tips](#12-practical-tips-for-collages)
-13. [Contact Sheet Introduction](#13-what-is-contact-sheet?)
+13. [Contact Sheet Introduction](#13-what-is-contact-sheet)
 14. [Contact Sheet Page Settings](#14-page-settings)
 15. [Contact Sheet Photo Settings](#15-contact-sheet-photo-settings)
 16. [Text and Captions](#16-text-and-captions)
