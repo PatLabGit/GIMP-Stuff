@@ -1,26 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# =============================================================================
-# Collage Montage for GIMP 3
-#
-# Created: 07 December 2026
-# Author: Patrice Laborda (PixLab)
-# Copyright: © 2026 Patrice Laborda
-# Download: https://github.com/PatLabGit/GIMP-Stuff
-#
-# This program is free software: you can redistribute it and/or modify it
-# under the terms of the GNU General Public License as published by the
-# Free Software Foundation, either version 3 of the License, or (at your
-# option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-# See the GNU General Public License for more details.
-#
-# License: GNU General Public License v3.0 (GPL-3.0)
-# https://www.gnu.org/licenses/gpl-3.0.html
-# =============================================================================
 """Collage Montage - a photo montage plug-in for GIMP 3.2.
 
 Every layer of the current image is one photo.  The photos are packed into a
@@ -830,12 +809,13 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
 
 
 def along_path(photos, opt, points, width, height):
-    """One row of photos of equal height along a path."""
+    """Rows of photos of equal height along a path (1 to 3 rows)."""
     n = len(photos)
     spacing = opt["spacing"]
     keep = 1.0 - opt.get("overlap", 30) / 100.0
     follow = bool(opt.get("path_follow", True))
     border = max(0, opt.get("border", 0))
+    rows = max(1, min(int(opt.get("path_rows", 1)), n))
     order = list(photos)
     mode = opt.get("path_order", "bottom")
     if mode == "bottom":
@@ -846,15 +826,23 @@ def along_path(photos, opt, points, width, height):
     spread = opt.get("path_spread", 50) / 100.0 if loose else 0.0
     turn_max = float(opt.get("scatter_rotation", 0)) if loose else 0.0
     rng = random.Random(opt["seed"] * 104729 + 11)
-    ratios = [p.ow / float(p.oh) for p in order]
-    depth = sum((ratios[i] + ratios[i + 1]) / 2.0 * keep
-                for i in range(n - 1)) + (ratios[0] + ratios[-1]) / 2.0
+    ratio = {id(p): p.ow / float(p.oh) for p in order}
+    lines = [order[r::rows] for r in range(rows)]     # zigzag along the path
+
+    def depth(line):
+        r = [ratio[id(p)] for p in line]
+        return sum((r[i] + r[i + 1]) / 2.0 * keep
+                   for i in range(len(r) - 1)) + (r[0] + r[-1]) / 2.0
+
+    depths = [depth(line) for line in lines]
     xs, ys = [q[0] for q in points], [q[1] for q in points]
     bw, bh = max(xs) - min(xs), max(ys) - min(ys)
     cap = 0.5 * min(width, height)
-    size = 0.0
+    biggest = max(ratio.values())
+    size, pitch_k = 0.0, 1.0 - 0.5 * (1.0 - keep)
     for _ in range(10):                      # photos stick out of the path
-        half = 0.55 * math.hypot(max(ratios) * size, size) + spread * size
+        half = (0.55 * math.hypot(biggest * size, size) + spread * size +
+                (rows - 1) / 2.0 * (size * pitch_k + spacing))
         room_w = max(width * 0.1, width - 2 * (opt["margin"] + half))
         room_h = max(height * 0.1, height - 2 * (opt["margin"] + half))
         scale = min(room_w / bw if bw > 0 else 1e18,
@@ -863,11 +851,12 @@ def along_path(photos, opt, points, width, height):
         for a, b in zip(points, points[1:]):
             cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
         total = cum[-1] * scale
-        size = min(cap, (total - spacing * (n - 1)) / depth)
+        size = min([cap] + [(total - spacing * (len(line) - 1)) / d
+                            for line, d in zip(lines, depths)])
         if size < 4:
             raise LayoutError("The path is too short for this many photos. "
-                              "Use a longer path, a bigger canvas or fewer "
-                              "photos.")
+                              "Use a longer path, a bigger canvas, fewer "
+                              "photos or fewer rows.")
     ox = width / 2.0 - (min(xs) + bw / 2.0) * scale
     oy = height / 2.0 - (min(ys) + bh / 2.0) * scale
 
@@ -887,38 +876,43 @@ def along_path(photos, opt, points, width, height):
                 oy + (a[1] + (b[1] - a[1]) * t) * scale,
                 math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])))
 
-    used = size * depth + spacing * (n - 1)
-    dist = (total - used) / 2.0 + size * ratios[0] / 2.0     # centred
-    for i, p in enumerate(order):
-        cx, cy, angle = at(dist)
-        if loose:
-            side = rng.uniform(-1.0, 1.0) * spread * size
-            along_jitter = rng.uniform(-1.0, 1.0) * 0.1 * size
+    for number, line in enumerate(lines):
+        side_row = (number - (rows - 1) / 2.0) * (size * pitch_k + spacing)
+        used = size * depths[number] + spacing * (len(line) - 1)
+        dist = (total - used) / 2.0 + size * ratio[id(line[0])] / 2.0
+        for i, p in enumerate(line):
+            r = ratio[id(p)]
+            cx, cy, angle = at(dist)
             a = math.radians(angle)
+            side, along_jitter = side_row, 0.0
+            if loose:
+                side += rng.uniform(-1.0, 1.0) * spread * size
+                along_jitter = rng.uniform(-1.0, 1.0) * 0.1 * size
             cx += -math.sin(a) * side + math.cos(a) * along_jitter
             cy += math.cos(a) * side + math.sin(a) * along_jitter
-        if not follow:
-            angle = 0.0
-        else:
-            while angle > 90:
-                angle -= 180
-            while angle <= -90:
-                angle += 180
-        tw, th = max(1, int(round(ratios[i] * size))), max(1, int(round(size)))
-        k = max(0, min(border, (min(tw, th) - 1) // 2))
-        inner_w, inner_h = max(1, tw - 2 * k), max(1, th - 2 * k)
-        iw = min(inner_w, inner_h * ratios[i])
-        ih = iw / ratios[i]
-        iw, ih = max(1, int(round(iw))), max(1, int(round(ih)))
-        if loose:
-            angle += rng.uniform(-1.0, 1.0) * turn_max
-        p.cx, p.cy, p.angle, p.turned, p.crop = cx, cy, angle, False, None
-        p.k, p.iw, p.ih = k, iw, ih
-        p.tw, p.th = iw + 2 * k, ih + 2 * k
-        p.x, p.y = int(round(cx - p.tw / 2.0)), int(round(cy - p.th / 2.0))
-        p.w, p.h = p.tw, p.th
-        if i + 1 < n:
-            dist += (ratios[i] + ratios[i + 1]) / 2.0 * size * keep + spacing
+            if not follow:
+                angle = 0.0
+            else:
+                while angle > 90:
+                    angle -= 180
+                while angle <= -90:
+                    angle += 180
+            tw, th = max(1, int(round(r * size))), max(1, int(round(size)))
+            k = max(0, min(border, (min(tw, th) - 1) // 2))
+            inner_w, inner_h = max(1, tw - 2 * k), max(1, th - 2 * k)
+            iw = min(inner_w, inner_h * r)
+            ih = iw / r
+            iw, ih = max(1, int(round(iw))), max(1, int(round(ih)))
+            if loose:
+                angle += rng.uniform(-1.0, 1.0) * turn_max
+            p.cx, p.cy, p.angle, p.turned, p.crop = cx, cy, angle, False, None
+            p.k, p.iw, p.ih = k, iw, ih
+            p.tw, p.th = iw + 2 * k, ih + 2 * k
+            p.x, p.y = int(round(cx - p.tw / 2.0)), int(round(cy - p.th / 2.0))
+            p.w, p.h = p.tw, p.th
+            if i + 1 < len(line):
+                dist += (r + ratio[id(line[i + 1])]) / 2.0 * size * keep + \
+                    spacing
     photos[:] = order                        # later = on top
     line = [(ox + x * scale, oy + y * scale) for x, y in points]
     return {"line": line}
@@ -1081,6 +1075,7 @@ def read_options(config):
         "shape_source": "shape-source", "shape_style": "fill-style",
         "shape_edge": "shape-edge", "path_order": "path-order",
         "path_follow": "path-follow", "path_spread": "path-spread",
+        "path_rows": "path-rows",
     }
     opt = {key: config.get_property(prop) for key, prop in names.items()}
     size = canvas_size(config.get_property("preset"),
@@ -1731,6 +1726,7 @@ def relevant_settings(config):
         "shape-edge": shaped and not along,
         "path-order": along,
         "path-follow": along,
+        "path-rows": along,
         "scatter-overlap": scatter or along,
         "scatter-rotation": scatter or loose,
         "path-spread": loose,
@@ -1747,6 +1743,65 @@ def relevant_settings(config):
         "shadow-distance": config.get_property("shadow"),
         "shadow-softness": config.get_property("shadow"),
     }
+
+
+ROWS_COLLAGE = {
+    "output": ("Output", [("new", "New image"),
+                          ("current", "Rearrange this image")]),
+    "orientation": ("Orientation", [("portrait", "Portrait"),
+                                    ("landscape", "Landscape")]),
+    "pages-mode": ("Split into pages", [("off", "No: one collage"),
+                                        ("per-page", "By photos per page"),
+                                        ("count", "By number of pages")]),
+    "page-order": ("Photos on the pages", [
+        ("layers", "In layer order"),
+        ("mixed", "Mixed: pages look alike")]),
+}
+ROWS_SHEET = {
+    "orientation": ROWS_COLLAGE["orientation"],
+    "pages-mode": ("Pages", [("auto", "Columns x rows per page"),
+                             ("count", "A number of pages")]),
+}
+
+
+def radio_row(config, name, label, entries, handlers):
+    """A choice shown as radio buttons side by side, tied to the setting."""
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+    title = Gtk.Label(label=label)
+    title.set_xalign(0.0)
+    row.pack_start(title, False, False, 0)
+    buttons, group = {}, None
+    for nick, text in entries:
+        button = Gtk.RadioButton.new_with_label_from_widget(group, text)
+        group = group or button
+        button.set_active(config.get_property(name) == nick)
+        button.connect("toggled", lambda b, nick=nick: b.get_active() and
+                       config.get_property(name) != nick and
+                       config.set_property(name, nick))
+        buttons[nick] = button
+        row.pack_start(button, False, False, 0)
+
+    def follow(*_args):
+        button = buttons.get(config.get_property(name))
+        if button is not None and not button.get_active():
+            button.set_active(True)
+
+    handlers.append(config.connect("notify::" + name, follow))
+    row.show_all()
+    return row
+
+
+def fill_page(dialog, config, page_id, names, rows, custom, handlers):
+    """Like fill_box, but the settings listed in 'rows' are radio rows."""
+    box = dialog.fill_box(page_id, [n for n in names if n not in rows])
+    for position, name in enumerate(names):
+        if name in rows:
+            label, entries = rows[name]
+            row = radio_row(config, name, label, entries, handlers)
+            box.pack_start(row, False, False, 0)
+            box.reorder_child(row, position)
+            custom[name] = row
+    return box
 
 
 def settings_dialog(procedure, config):
@@ -1781,14 +1836,32 @@ def settings_dialog(procedure, config):
             "shadow-softness"]),
         ("shapes", "Shapes and overlap", [
             "shape-source", "fill-style", "shape-edge", "path-order",
-            "path-follow", "path-spread", "scatter-overlap",
+            "path-follow", "path-rows", "path-spread", "scatter-overlap",
             "scatter-rotation", "scatter-outside", "scatter-flatten"]),
         ("extras", "Favourites and variation", [
             "favourite-size", "favourite-position", "effort", "seed"]),
     )
+    pages, custom, row_handlers = {}, {}, []
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
-        dialog.fill_box(tab + "-page", names)
+        if tab == "canvas":
+            pages[tab] = fill_page(dialog, config, tab + "-page", names,
+                                   ROWS_COLLAGE, custom, row_handlers)
+        else:
+            pages[tab] = dialog.fill_box(tab + "-page", names)
+    shape_note = Gtk.Label()
+    shape_note.set_markup(
+        "<b>A shape is selected</b> on the \u201cShapes and overlap\u201d "
+        "tab, so Arrangement cannot be used.\nTo choose an arrangement, set "
+        "\u201cFill a shape\u201d to \u201cNo shape\u201d.")
+    shape_note.set_line_wrap(True)
+    shape_note.set_xalign(0.0)
+    shape_note.set_no_show_all(True)
+    try:
+        pages["layout"].pack_start(shape_note, False, False, 4)
+        pages["layout"].reorder_child(shape_note, 0)
+    except Exception:
+        shape_note = None
     notebook = dialog.fill_notebook("tabs",
                          [tab + "-title" for tab, _, _ in tabs],
                          [tab + "-page" for tab, _, _ in tabs])
@@ -1835,15 +1908,20 @@ def settings_dialog(procedure, config):
             busy[0] = False
 
     def grey_out(*_args):
+        if shape_note is not None:
+            shape_note.set_visible(
+                config.get_property("shape-source") != "off")
         for name, useful in relevant_settings(config).items():
-            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            widget = custom.get(name) or dialog.get_widget(
+                name, GObject.TYPE_NONE)
             if widget:
                 widget.set_sensitive(useful)
 
     preset_changed()
     grey_out()
-    handlers = [config.connect("notify::" + n, preset_changed)
-                for n in ("preset", "orientation", "dpi")]
+    handlers = list(row_handlers)
+    handlers += [config.connect("notify::" + n, preset_changed)
+                 for n in ("preset", "orientation", "dpi")]
     handlers += [config.connect("notify::" + n, slider_moved)
                  for n in ("canvas-width", "canvas-height")]
     handlers += [config.connect("notify::" + n, grey_out)
@@ -2046,6 +2124,7 @@ def sheet_plan(sizes, opt):
         if captions else 0
     caption_h = int(caption_px * 1.5)
     box_h = cell_h - caption_h
+    frame = max(0, min(opt.get("border", 0), int(min(cell_w, box_h) / 4)))
     if cell_w < 8 or box_h < 8:
         raise LayoutError("There is no room for that many columns and rows "
                           "on this page. Use fewer, a bigger page or less "
@@ -2058,13 +2137,13 @@ def sheet_plan(sizes, opt):
             x0 = margin + col * (cell_w + gap)
             y0 = top + row * (cell_h + gap)
             ow, oh = sizes[index]
-            k = min(cell_w / ow, box_h / oh)
+            k = min((cell_w - 2 * frame) / ow, (box_h - 2 * frame) / oh)
             w, h = max(1, int(ow * k)), max(1, int(oh * k))
             biggest = max(biggest, k)
             cells.append({
-                "index": index, "w": w, "h": h,
+                "index": index, "w": w, "h": h, "border": frame,
                 "x": int(round(x0 + (cell_w - w) / 2.0)),
-                "y": int(round(y0 + box_h - h)),
+                "y": int(round(y0 + box_h - frame - h)),
                 "cell_x": x0, "cell_w": cell_w,
                 "caption_y": y0 + box_h + caption_h * 0.12})
         plan_pages.append({"number": number, "cells": cells})
@@ -2085,7 +2164,7 @@ def read_sheet_options(config):
         "caption_name": "caption-name", "caption_ext": "caption-extension",
         "caption_number": "caption-number", "caption_size": "caption-size",
         "title": "title", "title_size": "title-size",
-        "footer": "page-footer"}
+        "footer": "page-footer", "border": "border-width"}
     opt = {key: config.get_property(prop) for key, prop in names.items()}
     opt["width"], opt["height"] = sheet_canvas(
         opt["preset"], opt["orientation"], opt["dpi"], opt["width"],
@@ -2141,6 +2220,16 @@ def build_sheet(source, layers, names, plan, page, config, opt, font):
         for number, cell in enumerate(page["cells"]):
             original = layers[cell["index"]]
             first = scaled.get(cell["index"])
+            if cell["border"] > 0:              # the frame goes under the photo
+                k = cell["border"]
+                frame = Gimp.Layer.new(
+                    image, "frame", cell["w"] + 2 * k, cell["h"] + 2 * k,
+                    Gimp.ImageType.RGBA_IMAGE, 100.0, Gimp.LayerMode.NORMAL)
+                image.insert_layer(frame, None, 0)
+                Gimp.context_set_foreground(
+                    config.get_property("border-colour"))
+                frame.fill(Gimp.FillType.FOREGROUND)
+                frame.set_offsets(cell["x"] - k, cell["y"] - k)
             if first is not None and opt["one_per_page"]:
                 layer = first.copy()          # same photo: no new resizing
             else:
@@ -2192,7 +2281,7 @@ def sheet_dialog(procedure, config):
     dialog.set_size_request(560, -1)
     for name in ("canvas-width", "canvas-height", "columns", "rows",
                  "page-count", "spacing", "margin", "caption-size",
-                 "title-size"):
+                 "title-size", "border-width"):
         dialog.get_scale_entry(name, 1.0)
     tabs = (
         ("page", "Page", [
@@ -2200,21 +2289,34 @@ def sheet_dialog(procedure, config):
             "background-colour", "margin", "spacing"]),
         ("photos", "Photos", [
             "columns", "rows", "pages-mode", "page-count", "one-per-page",
-            "photo-order", "interpolation", "include-hidden"]),
+            "photo-order", "border-width", "border-colour", "interpolation",
+            "include-hidden"]),
         ("text", "Text", [
             "caption-name", "caption-extension", "caption-number",
             "caption-size", "font", "text-colour", "title", "title-size",
             "page-footer"]),
     )
+    custom, row_handlers = {}, []
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
-        dialog.fill_box(tab + "-page", names)
+        fill_page(dialog, config, tab + "-page", names,
+                  ROWS_SHEET, custom, row_handlers)
     notebook = dialog.fill_notebook(
         "tabs", [tab + "-title" for tab, _, _ in tabs],
         [tab + "-page" for tab, _, _ in tabs])
     dialog.fill(["tabs"])
     if notebook is not None:
         notebook.set_current_page(SHEET_TAB[0])
+    wants_preview = [False]
+
+    def ask_preview(_button):
+        wants_preview[0] = True
+        dialog.response(Gtk.ResponseType.OK)
+
+    button = Gtk.Button.new_with_mnemonic("_Preview")
+    button.connect("clicked", ask_preview)
+    dialog.get_content_area().pack_start(button, False, False, 6)
+    button.show()
 
     busy = [False]
 
@@ -2243,34 +2345,153 @@ def sheet_dialog(procedure, config):
             "rows": not (config.get_property("pages-mode") == "count" and
                          not config.get_property("one-per-page")),
             "caption-extension": config.get_property("caption-name"),
+            "border-colour": config.get_property("border-width") > 0,
             "caption-size": (config.get_property("caption-name") or
                              config.get_property("caption-number")),
             "title-size": bool(config.get_property("title").strip()),
         }
         for name, ok in useful.items():
-            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            widget = custom.get(name) or dialog.get_widget(
+                name, GObject.TYPE_NONE)
             if widget:
                 widget.set_sensitive(ok)
 
     preset_changed()
     grey_out()
-    handlers = [config.connect("notify::" + n, preset_changed)
-                for n in ("preset", "orientation", "dpi")]
+    handlers = list(row_handlers)
+    handlers += [config.connect("notify::" + n, preset_changed)
+                 for n in ("preset", "orientation", "dpi")]
     handlers += [config.connect("notify::" + n, slider_moved)
                  for n in ("canvas-width", "canvas-height")]
     handlers += [config.connect("notify::" + n, grey_out)
                  for n in ("pages-mode", "one-per-page", "caption-name",
-                           "caption-number", "title")]
+                           "caption-number", "title", "border-width")]
     accepted = dialog.run()
     if notebook is not None:
         SHEET_TAB[0] = notebook.get_current_page()
     for handler in handlers:
         config.disconnect(handler)
     dialog.destroy()
-    return bool(accepted)
+    if not accepted:
+        return None
+    return "preview" if wants_preview[0] else "build"
 
 
 SHEET_TAB = [0]
+
+
+def sheet_preview(plan, opt, names, config):
+    """The pages as boxes with captions. Returns 'build', 'back', 'cancel'."""
+    def colour(name, fallback):
+        try:
+            got = config.get_property(name).get_rgba()
+            rgb = tuple(float(v) for v in got[:3])
+            return rgb if len(rgb) == 3 else fallback
+        except Exception:
+            return fallback
+
+    page_rgb = colour("background-colour", (1, 1, 1))
+    text_rgb = colour("text-colour", (0, 0, 0))
+    border_rgb = colour("border-colour", (0, 0, 0))
+    dialog = Gtk.Dialog(title="Contact sheet preview")
+    dialog.add_button("_Back to settings", 1)
+    dialog.add_button("_Make contact sheet", Gtk.ResponseType.OK)
+    box = dialog.get_content_area()
+    box.set_spacing(8)
+    width, height = plan["width"], plan["height"]
+    start = min(520.0 / width, 440.0 / height)
+    dialog.set_default_size(int(width * start) + 40, int(height * start) + 140)
+    area = Gtk.DrawingArea()
+    area.set_size_request(240, 160)
+    area.set_hexpand(True)
+    area.set_vexpand(True)
+    total = len(plan["pages"])
+    current = {"page": 0}
+    label = Gtk.Label(label="")
+
+    def fitted(cr, text, size, room):
+        cr.set_font_size(size)
+        while len(text) > 4 and cr.text_extents(text)[2] > room:
+            keep = max(3, len(text) - 2)
+            tail = keep // 3
+            text = text[:keep - tail] + "\u2026" + (text[-tail:] if tail
+                                                     else "")
+        return text
+
+    def centred(cr, text, size, centre, top, room):
+        if not text or size < 3:
+            return
+        text = fitted(cr, text, size, room)
+        extents = cr.text_extents(text)
+        cr.move_to(centre - extents[2] / 2.0 - extents[0], top + size * 0.8)
+        cr.show_text(text)
+
+    def draw(widget, cr):
+        room_w, room_h = widget.get_allocated_width(), \
+            widget.get_allocated_height()
+        scale = min(room_w / float(width), room_h / float(height))
+        cr.translate((room_w - width * scale) / 2.0,
+                     (room_h - height * scale) / 2.0)
+        cr.set_source_rgb(*page_rgb)
+        cr.rectangle(0, 0, width * scale, height * scale)
+        cr.fill()
+        cr.select_font_face("Sans")
+        page = plan["pages"][current["page"]]
+        for cell in page["cells"]:
+            k = cell["border"]
+            if k:
+                cr.set_source_rgb(*border_rgb)
+                cr.rectangle((cell["x"] - k) * scale, (cell["y"] - k) * scale,
+                             (cell["w"] + 2 * k) * scale,
+                             (cell["h"] + 2 * k) * scale)
+                cr.fill()
+            cr.set_source_rgb(0.55, 0.70, 0.88)
+            cr.rectangle(cell["x"] * scale, cell["y"] * scale,
+                         cell["w"] * scale, cell["h"] * scale)
+            cr.fill()
+            text = sheet_caption(names[cell["index"]], cell["index"] + 1,
+                                 len(names), opt)
+            cr.set_source_rgb(*text_rgb)
+            centred(cr, text, plan["caption_px"] * scale,
+                    (cell["cell_x"] + cell["cell_w"] / 2.0) * scale,
+                    cell["caption_y"] * scale, cell["cell_w"] * scale)
+        cr.set_source_rgb(*text_rgb)
+        if opt["title"].strip():
+            centred(cr, opt["title"].strip(), plan["title_px"] * scale,
+                    width * scale / 2.0, plan["title_y"] * scale,
+                    (width - 2 * opt["margin"]) * scale)
+        if opt["footer"]:
+            centred(cr, "Page %d of %d" % (page["number"], total),
+                    plan["footer_px"] * scale, width * scale / 2.0,
+                    plan["footer_y"] * scale,
+                    (width - 2 * opt["margin"]) * scale)
+        return False
+
+    def show_page(index):
+        current["page"] = index
+        label.set_text("%d x %d px, %d columns x %d rows, page %d of %d" % (
+            width, height, opt["columns"], plan["rows"], index + 1, total))
+        area.queue_draw()
+
+    area.connect("draw", draw)
+    if total > 1:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.set_halign(Gtk.Align.CENTER)
+        for text, step in (("_Previous page", -1), ("_Next page", 1)):
+            button = Gtk.Button.new_with_mnemonic(text)
+            button.connect("clicked", lambda _b, step=step: show_page(
+                (current["page"] + step) % total))
+            row.pack_start(button, False, False, 0)
+        box.pack_start(row, False, False, 0)
+    box.pack_start(area, True, True, 0)
+    box.pack_start(label, False, False, 4)
+    show_page(0)
+    dialog.show_all()
+    response = dialog.run()
+    dialog.destroy()
+    if response == Gtk.ResponseType.OK:
+        return "build"
+    return "back" if response == 1 else "cancel"
 
 
 def run_sheet(procedure, run_mode, image, drawables, config, data):
@@ -2283,8 +2504,11 @@ def run_sheet(procedure, run_mode, image, drawables, config, data):
         GimpUi.init(SHEET_PROC)
     ask = interactive
     while True:
-        if ask and not sheet_dialog(procedure, config):
-            return finish(Gimp.PDBStatusType.CANCEL)
+        action = "build"
+        if ask:
+            action = sheet_dialog(procedure, config)
+            if action is None:
+                return finish(Gimp.PDBStatusType.CANCEL)
         layers = collect_layers(image.get_layers(),
                                 config.get_property("include-hidden"))
         opt = read_sheet_options(config)
@@ -2300,6 +2524,14 @@ def run_sheet(procedure, run_mode, image, drawables, config, data):
                             reverse=(order == "name-za"))
             plan = sheet_plan([(l.get_width(), l.get_height())
                                for l in layers], opt)
+            if action == "preview":
+                answer = sheet_preview(plan, opt,
+                                       [names[id(l)] for l in layers], config)
+                if answer == "cancel":
+                    return finish(Gimp.PDBStatusType.CANCEL)
+                if answer == "back":
+                    ask = True
+                    continue
             break
         except LayoutError as problem:
             if not interactive:
@@ -2390,6 +2622,10 @@ def make_sheet_procedure(plugin, name):
     choice("interpolation", "Resize quality", [
         ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
         ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
+    integer("border-width", "Border around photos (px)", 0, 50, 0,
+            "0 means no border")
+    proc.add_color_argument("border-colour", "Border colour", "", True,
+                            Gegl.Color.new("black"), rw)
     boolean("include-hidden", "Include hidden layers", False)
     boolean("caption-name", "Caption: layer name (file name)", True)
     boolean("caption-extension", "Show the extension (.jpg)", False)
@@ -2538,6 +2774,8 @@ class CollageMontage(Gimp.PlugIn):
             ("random", "Random (follows the seed number)")], "bottom",
             "The first photo sits at the first point of the path")
         boolean("path-follow", "Turn photos to follow the path", True)
+        integer("path-rows", "Rows along the path (1 to 3)", 1, 3, 1,
+                "2 or 3 rows side by side. The photos zigzag along the path.")
         integer("path-spread", "Spread across the path (%)", 0, 100, 50,
                 "How far photos wander sideways from the line, as a share "
                 "of the photo height. Scattered prints only")
