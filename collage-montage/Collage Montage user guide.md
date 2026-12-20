@@ -24,11 +24,11 @@ It adds two commands under **Filters → Combine**:
 7. [Favourites](#7-favourites)
 8. [Shapes and Overlap](#8-shapes-and-overlap)
 9. [Variation and Optimisation](#9-variation-and-optimisation)
-10. [Multiple Pages](#10-multiple-pages)
+10. [Multiple Pages](#10-working-with-multiple-pages)
 11. [Preview and Build Controls](#11-preview-and-build-controls)
-12. [Practical Tips](#12-practical-tips)
-13. [Contact Sheet Introduction](#13-contact-sheet-introduction)
-14. [Contact Sheet Page Settings](#14-contact-sheet-page-settings)
+12. [Practical Tips](#12-practical-tips-for-collages)
+13. [Contact Sheet Introduction](#13-what-is-contact-sheet?)
+14. [Contact Sheet Page Settings](#14-page-settings)
 15. [Contact Sheet Photo Settings](#15-contact-sheet-photo-settings)
 16. [Text and Captions](#16-text-and-captions)
 17. [Contact Sheet Preview](#17-contact-sheet-preview)
@@ -631,7 +631,7 @@ Controls the space between the boxes and the edge of the page.
 
 Controls the gap separating the individual photo boxes.
 
-## 15. Photo settings
+## 15. Contact sheet photo settings
 
 ### Columns and rows
 
