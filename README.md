@@ -21,9 +21,10 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 - **[Combine-Overlay Background](pxl-combine-overlay-bg):** Four tools that combine the **bottom layer** of your image (the background) with each of the other layers. They are particularly useful for creating animation frames that share the same background, or preparing layers for effects such as G'MIC 3D Lathing.
 ### 🖼️ Collage Montage
 
-> Turn your image layers into photo collages. Automatically arrange, resize and balance photos into different layouts, with plenty of control over the final composition.
+> Turn your image layers into photo collages. Automatically arrange, resize and balance photos into different layouts and shapes, with plenty of control over the final composition.
 
 * **[Collage Montage](./collage-montage/):** A GIMP 3 plugin for creating photo collages from existing image layers.
+* **[Contact Sheet](./collage-montage/):** A GIMP 3 plugin for creating contact sheets included in Collage Montage.
 
 ### 🔊 Audio-SWARM
 
