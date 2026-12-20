@@ -561,7 +561,7 @@ Use **Reset → Factory Defaults** in the settings window.
 
 # Contact Sheet
 
-## 13. What is Contact Sheet?
+## 13. What is contact sheet?
 
 Contact Sheet creates captioned pages containing all the selected photo layers in equal-sized boxes.
 
