@@ -2,6 +2,8 @@
 
 A GIMP 3 plug-in that turns three layers into the frames of a spinning coin animation.
 
+A plug-in for GIMP 3 (written for 3.2.x), based on the idea of Brian Andersen's 2017 spinning coin script for GIMP 2.
+
 ---
 
 ## 1. Installing
@@ -28,9 +30,9 @@ Your image needs **three layers**, in this order from top to bottom in the Layer
 
 | Position | Layer | What it holds |
 |----------|-------|---------------|
-| Top Layer | Front | The front face of the coin |
-| Middle Layer | Back | The back face of the coin |
-| Bottom Layer | Edge | The pattern for the outer edge of the coin |
+| Top | Front | The front face of the coin |
+| Middle | Back | The back face of the coin |
+| Bottom | Edge | The pattern for the outer edge of the coin |
 
 Tips:
 - For the edge, use a **vertical** gradient or pattern. A horizontal one gives a moire effect.
@@ -78,6 +80,11 @@ Only values that divide 360 evenly are offered, so the animation loops without a
 
 ### Coin size
 How large the coin is in the frame. The default (0.25) is the safe margin from the original script. Larger coins fill more of the image but may be clipped at the edges as they turn. The maximum is 0.45. Preview the result before rendering a long animation.
+
+### Coin thickness
+The distance between the front and back faces. The default (0.03) is the original value, and the slider goes from 0.005 to 0.10. Like the coin size, it is relative to the image, not in pixels. A thicker coin shows more of the edge pattern. A thin one looks like a flat sign, which is good for spinning text. The slider does not go to 0, because the two faces would sit on top of each other and may flicker.
+
+Tip for spinning text: put your text in the top layer, a copy of it (or nothing) in the middle layer, and keep the bottom edge layer transparent. A 16:9 image works well.
 
 ### Free 3D rotation (advanced)
 Each of the three axes has two settings:
@@ -150,8 +157,10 @@ This is cosmetic. The Map Object plug-in shows its own message in the same place
 
 ## Credits
 
-The idea, the three-layer coin setup and the Map Object cylinder settings come from Brian Andersen's 2017 spinning coin script for GIMP 2.
-This is a new plug-in written by Patrice Laborda (PixLab) for the GIMP 3 API, not a port of that script.
+The idea, the three-layer coin setup and the Map Object cylinder settings come from Brian Andersen's 2017 spinning coin script for GIMP 2 (found at https://github.com/PatLabGit/GIMP-Stuff). This is a new plug-in written for the GIMP 3 API, not a port of that script.
 
-Added in this plug-in: new-image output, spin direction, coin size, smoothness, frame delay option, free 3D rotation, options dialog with sliders.
+Added in this plug-in: new-image output, spin direction, coin size, coin thickness, smoothness, frame delay option, free 3D rotation, options dialog with sliders.
 
+## License
+
+Free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 2 or (at your option) any later version. It comes without any warranty. See the header of the script for the full notice.

@@ -72,6 +72,12 @@ MAP_OBJECT_PROC = "plug-in-map-object"
 DEFAULT_COIN_SIZE = 0.25
 MAX_COIN_SIZE = 0.45
 
+# Distance between the front and back faces (same value as Brian Andersen's
+# script). Very small values may flicker, so the slider does not go to 0.
+DEFAULT_THICKNESS = 0.03
+MIN_THICKNESS = 0.005
+MAX_THICKNESS = 0.10
+
 # Degrees per step: only divisors of 360, so the loop closes seamlessly.
 STEPS = (5, 6, 8, 9, 10, 12, 15, 18, 20, 24, 30)
 DEFAULT_STEP = 10
@@ -215,7 +221,7 @@ def describe_config(config):
     return "\n".join(lines)
 
 
-def build_config(proc, image, layer, top, bot, angles, coin_size, missing):
+def build_config(proc, image, layer, top, bot, angles, coin_size, thickness, missing):
     """Build the Map Object config for one frame."""
     config = proc.create_config()
 
@@ -265,7 +271,9 @@ def build_config(proc, image, layer, top, bot, angles, coin_size, missing):
 
     # cylinder geometry
     _set_required(config, ["cylinder-radius", "radius"], float(coin_size), missing)
-    _set_required(config, ["cylinder-length", "cylinder_length"], 0.03, missing)
+    _set_required(
+        config, ["cylinder-length", "cylinder_length"], float(thickness), missing
+    )
     for axis in "xyz":
         _try_set(config, ["scale-" + axis, axis + "-scale"], 0.0)
 
@@ -299,12 +307,12 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
         dialog = GimpUi.ProcedureDialog.new(
             procedure, config, "Spinning Coin Animation"
         )
-        dialog.set_default_size(650, -1) # Dialog opening size
-        
+        dialog.set_default_size(650, -1)
         # Show a slider next to every number field. Widgets created here
         # are reused by fill(); on any problem fall back to plain fields.
         for prop in (
             "coin-size",
+            "thickness",
             "start-x",
             "start-y",
             "start-z",
@@ -334,6 +342,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
     out_of_phase = config.get_property("out-of-phase")
     flip_back = config.get_property("flip-back")
     coin_size = config.get_property("coin-size")
+    thickness = config.get_property("thickness")
     delay_ms = int(config.get_property("frame-delay"))
     starts = tuple(float(config.get_property("start-" + a)) for a in "xyz")
     turns = tuple(int(config.get_property("turns-" + a)) for a in "xyz")
@@ -384,7 +393,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
 
             missing = []
             cfg = build_config(
-                map_proc, work, frame, top, bot, angle, coin_size, missing
+                map_proc, work, frame, top, bot, angle, coin_size, thickness, missing
             )
             if missing:
                 props = ", ".join(sorted(_prop_names(cfg)))
@@ -497,6 +506,18 @@ class SpinningCoin(Gimp.PlugIn):
             0.10,
             MAX_COIN_SIZE,
             DEFAULT_COIN_SIZE,
+            GObject.ParamFlags.READWRITE,
+        )
+
+        procedure.add_double_argument(
+            "thickness",
+            "Coin thickness",
+            "Distance between the front and back faces, relative to the "
+            "image like the coin size. The default is the original value; "
+            "very thin settings may flicker.",
+            MIN_THICKNESS,
+            MAX_THICKNESS,
+            DEFAULT_THICKNESS,
             GObject.ParamFlags.READWRITE,
         )
 
