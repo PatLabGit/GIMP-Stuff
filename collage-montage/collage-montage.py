@@ -1,31 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# =============================================================================
-# Collage Montage for GIMP 3
-#
-# Created: 07 December 2026
-# Author: Patrice Laborda (PixLab)
-# Copyright: © 2026 Patrice Laborda
-# Download: https://github.com/PatLabGit/GIMP-Stuff
-#
-# This program is free software: you can redistribute it and/or modify it
-# under the terms of the GNU General Public License as published by the
-# Free Software Foundation, either version 3 of the License, or (at your
-# option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-# See the GNU General Public License for more details.
-#
-# License: GNU General Public License v3.0 (GPL-3.0)
-# https://www.gnu.org/licenses/gpl-3.0.html
-# =============================================================================
 """Collage Montage - a photo montage plug-in for GIMP 3.2.
 
+ =============================================================================
+ Collage Montage for GIMP 3
+
+ Created: 07 December 2026
+ Author: Patrice Laborda (PixLab)
+ Copyright: © 2026 Patrice Laborda
+ Download: https://github.com/PatLabGit/GIMP-Stuff
+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the
+ Free Software Foundation, either version 3 of the License, or (at your
+ option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ See the GNU General Public License for more details.
+
+ License: GNU General Public License v3.0 (GPL-3.0)
+ https://www.gnu.org/licenses/gpl-3.0.html
+ =============================================================================
+
 Every layer of the current image is one photo.  The photos are packed into a
-collage without cropping or distortion.  Menu: Filters > Combine > Collage
-Montage.
+collage without cropping or distortion.
+
+Three tools, in Filters > Combine > Collage Montage & Shape:
+  Collage Montage...  packs the photos into a collage.
+  Contact Sheet...    captioned thumbnail pages.
+  Shape Photos...     gives every photo its own shape.
 """
 
 import math
@@ -712,6 +717,7 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
     n = len(photos)
     scatter = uses_scatter(opt)
     cut = opt.get("shape_edge") == "cut"
+    relax = [False]            # "Use all photos": the second, looser try
     spacing = 0 if scatter else opt["spacing"]
     margin = opt["margin"]
     rows, gh = shape["rows"], shape["gh"]
@@ -730,7 +736,7 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
     def intervals(y, band, inset):
         r0 = int(math.floor((y - inset - oy) / cs + 1e-6))
         r1 = int(math.ceil((y + band + inset - oy) / cs - 1e-6)) - 1
-        if cut:
+        if cut or relax[0]:
             bands = [rows[r] for r in range(max(0, r0), min(gh - 1, r1) + 1)]
             runs = _union(bands)
             inset = 0
@@ -745,50 +751,86 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
         return [(ox + a * cs + inset, ox + b * cs - inset) for a, b in runs
                 if (b - a) * cs > 2 * inset]
 
+    def pick(pool, length, H, band):
+        """Photos (positions in the pool) that fill 'length' best."""
+        ratios = [p.ow / float(p.oh) for p in pool[:400 if relax[0] else 40]]
+        base, total, first = None, 0.0, None
+        for k in range(1, len(ratios) + 1):  # the next photos in a row
+            total += ratios[k - 1]
+            room = length - (k - 1) * spacing
+            if room <= 0:
+                break
+            hk = room / total
+            if hk < (0.5 if relax[0] else 0.75) * H:
+                break
+            if hk <= band:
+                if base is None or abs(hk - H) < abs(base[1] - H):
+                    base = (k, hk)
+            else:
+                first = (k, band)            # wide gap: use what there is
+        if base is None:
+            return (list(range(first[0])), first[1]) if first else None
+        chosen = list(range(base[0]))
+        reach = min(len(ratios), base[0] + 6)
+
+        def height(items):
+            room = length - (len(items) - 1) * spacing
+            return room / sum(ratios[i] for i in items) if room > 0 else 0.0
+
+        def cost(items):
+            hk = height(items)
+            low = 0.6 if relax[0] else 0.85
+            return abs(hk - H) if low * H <= hk <= band else 1e18
+
+        now = cost(chosen)
+        for _ in range(8):                   # swap, add or drop one photo
+            best_items, best_cost = None, now
+            others = [j for j in range(reach) if j not in chosen]
+            moves = [chosen + [j] for j in others]
+            moves += [[c for c in chosen if c != i] for i in chosen if i]
+            moves += [[j if c == i else c for c in chosen]
+                      for i in chosen if i for j in others]
+            for items in moves:
+                if items and cost(items) < best_cost:
+                    best_items, best_cost = items, cost(items)
+            if best_items is None:
+                break
+            chosen, now = sorted(best_items), best_cost
+        return chosen, height(chosen)
+
     def trial(order, H):
         band, inset = 1.1 * H, inset_k * H
-        y, i, placed = top, 0, []
-        while i < n and y < bottom:
+        y, pool, placed = top, list(order), []
+        while pool and y < bottom:
             row, row_h = [], 0.0
             for xa, xb in intervals(y, band, inset):
-                if i >= n:
+                if not pool:
                     break
                 length = xb - xa
-                best, over, sum_r = None, None, 0.0
-                for k in range(1, n - i + 1):
-                    sum_r += order[i + k - 1].ow / float(order[i + k - 1].oh)
-                    room = length - (k - 1) * spacing
-                    if room <= 0:
-                        break
-                    hk = room / sum_r
-                    if hk < 0.75 * H:
-                        break
-                    if hk <= band:
-                        if best is None or abs(hk - H) < abs(best[1] - H):
-                            best = (k, hk)
-                    else:
-                        over = (k, band)       # room to spare: keep going
-                if best is None:
-                    best = over
-                if best is None:
+                if length < 1:
                     continue
-                k, hk = best
-                group = order[i:i + k]
-                total = sum(p.ow * hk / p.oh for p in group) + (k - 1) * spacing
+                got = pick(pool, length, H, band)
+                if got is None:
+                    continue
+                chosen, hk = got
+                group = [pool[i] for i in chosen]
+                for i in reversed(chosen):
+                    del pool[i]
+                total = sum(p.ow * hk / p.oh for p in group) + \
+                    (len(group) - 1) * spacing
                 x = xa + (length - total) / 2.0
                 for p in group:
                     w = p.ow * hk / p.oh
                     row.append((p, x, w, hk))
                     x += w + spacing
                 row_h = max(row_h, hk)
-                i += k
             if row:
                 for p, x, w, hk in row:
                     placed.append((p, x, y + (row_h - hk) / 2.0, w, hk))
                 y += row_h + spacing
             else:
                 y += max(cs, H * 0.25)
-        return placed if i >= n else None
+        return placed if not pool else None
 
     area = sum((b - a) for r in rows for a, b in r) * cs * cs
     hi = math.sqrt(area / n) * 2.5
@@ -803,28 +845,50 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
         random.Random(opt["seed"] * 31 + extra + 1).shuffle(other)
         orders.append(other)
     best, best_h = None, 0.0
-    for number, order in enumerate(orders):
-        if best_h and best_h >= hi:
-            break
-        found, a = None, hi
-        while a >= lo and (found is None) and a > best_h:
-            found = trial(order, a)          # biggest size that fits all
+    forced = False
+    for attempt in (0, 1):
+        if attempt:                          # nothing fitted: use all photos
+            if not opt.get("use_all"):
+                break
+            relax[0], forced = True, True
+            lo = 1.0
+            best, best_h = None, 0.0
+        for number, order in enumerate(orders):
+            if best_h and best_h >= hi:
+                break
+            found, a, last_fail = None, hi, hi
+            while a >= lo and found is None and a > best_h:
+                found = trial(order, a)          # biggest size that fits all
+                if found is None:
+                    last_fail = a
+                    a *= 0.85 if relax[0] else 0.94
             if found is None:
-                a *= 0.97
-        if found is None:
-            continue
-        if a > best_h:
-            best, best_h = found, a
-        if progress:
-            progress((number + 1.0) / len(orders))
+                continue
+            for _ in range(4):                   # try a little bigger again
+                mid = math.sqrt(a * last_fail)
+                if last_fail <= a * 1.003:
+                    break
+                got = trial(order, mid)
+                if got is None:
+                    last_fail = mid
+                else:
+                    a, found = mid, got
+            if a > best_h:
+                best, best_h = found, a
+            if progress:
+                progress((number + 1.0) / len(orders))
+        if best is not None:
+            break
     if best is None:
         raise LayoutError("The shape is too small for this many photos. Use "
-                          "a bigger canvas, fewer photos or a bigger shape.")
+                          "a bigger canvas, fewer photos or a bigger shape, or "
+                          "tick 'Use all photos' on the Shapes tab.")
     for p, x, y, w, h in best:
         p.x, p.y = int(round(x)), int(round(y))
         p.w, p.h = max(1, int(round(w))), max(1, int(round(h)))
         p.crop = None
-    return {"cs": cs, "ox": ox, "oy": oy, "cut": cut, "blocks": [
+    return {"cs": cs, "ox": ox, "oy": oy, "cut": cut, "forced": forced,
+            "blocks": [
         (ox + ra * cs, oy + a * cs, (rb - ra) * cs, (b - a) * cs)
         for a, b, runs in shape["blocks"] for ra, rb in runs], "grid": shape}
 
@@ -979,6 +1043,195 @@ def apply_scatter(photos, opt, width, height):
     photos[:] = order + [p for p in photos if p.favourite]
 
 
+def clip_area(poly, width, height):
+    """Area of a polygon inside the canvas rectangle."""
+    for edge in range(4):
+        out, count = [], len(poly)
+        for i in range(count):
+            a, b = poly[i], poly[(i + 1) % count]
+            if edge == 0:
+                da, db = a[0], b[0]
+            elif edge == 1:
+                da, db = width - a[0], width - b[0]
+            elif edge == 2:
+                da, db = a[1], b[1]
+            else:
+                da, db = height - a[1], height - b[1]
+            if da >= 0:
+                out.append(a)
+            if (da >= 0) != (db >= 0):
+                t = da / (da - db)
+                out.append((a[0] + t * (b[0] - a[0]),
+                            a[1] + t * (b[1] - a[1])))
+        poly = out
+        if not poly:
+            return 0.0
+    area = 0.0
+    for i in range(len(poly)):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % len(poly)]
+        area += x1 * y2 - x2 * y1
+    return abs(area) / 2.0
+
+
+def diamond_cells(size, angle, width, height, whole):
+    """The cells of a square grid turned by 'angle', that show on the canvas.
+
+    Returns {(i, j): visible share of the cell}."""
+    ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    vx, vy = -uy, ux
+    mx, my = width / 2.0, height / 2.0
+    ii = [((x - mx) * ux + (y - my) * uy) / size
+          for x in (0, width) for y in (0, height)]
+    jj = [((x - mx) * vx + (y - my) * vy) / size
+          for x in (0, width) for y in (0, height)]
+    cells = {}
+    for i in range(int(math.floor(min(ii))) - 1, int(math.ceil(max(ii))) + 2):
+        for j in range(int(math.floor(min(jj))) - 1,
+                       int(math.ceil(max(jj))) + 2):
+            cx = mx + size * (i * ux + j * vx)
+            cy = my + size * (i * uy + j * vy)
+            poly = [(cx + size / 2.0 * (a * ux + b * vx),
+                     cy + size / 2.0 * (a * uy + b * vy))
+                    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            if whole:                    # every corner on the canvas
+                if all(-0.5 <= x <= width + 0.5 and -0.5 <= y <= height + 0.5
+                       for x, y in poly):
+                    cells[(i, j)] = 1.0
+                continue
+            share = clip_area(poly, width, height) / (size * size)
+            if share >= 0.06:
+                cells[(i, j)] = min(1.0, share)
+    return cells
+
+
+def diamonds(photos, opt):
+    """The diagonal collage: a turned grid of squares, some cells joined.
+
+    Every photo gets one piece; the pieces at the edge are cut by the
+    canvas. Sets the geometry on each photo and returns (w, h, None)."""
+    count = len(photos)
+    width, height = opt["width"], opt["height"]
+    if opt["mode"] == "auto-canvas":
+        area = sum(p.ow * p.oh for p in photos) * (opt["resize"] / 100.0) ** 2
+        aspect = width / float(height)
+        width = int(min(MAX_SIDE, max(100, math.sqrt(area * aspect))))
+        height = int(min(MAX_SIDE, max(100, area / float(width))))
+    angle = min(70, max(20, opt.get("diamond_angle", 45)))
+    whole = opt.get("diamond_edges") == "whole"
+    spread = abs(math.cos(math.radians(angle))) + \
+        abs(math.sin(math.radians(angle)))
+    if opt.get("diamond_size", 0) > 0:
+        size = width / float(opt["diamond_size"] * spread)
+        cells = diamond_cells(size, angle, width, height, whole)
+        if len(cells) < count:
+            raise LayoutError(
+                "That many diamonds do not fit: %d cells for %d photos. Use "
+                "a bigger 'Diamonds across' number, or Auto." %
+                (len(cells), count))
+    else:
+        wanted = count + int(count * opt.get("diamond_big", 15) / 100.0)
+        guess = math.sqrt(width * height / float(wanted))
+        low, high = guess * 0.6, guess * 1.6
+        while len(diamond_cells(low, angle, width, height, whole)) < wanted:
+            low *= 0.7
+            if low < 4:
+                raise LayoutError("Too many photos for this canvas.")
+        while len(diamond_cells(high, angle, width, height, whole)) >= wanted:
+            high *= 1.5
+        for _ in range(25):
+            mid = (low + high) / 2.0
+            if len(diamond_cells(mid, angle, width, height, whole)) >= wanted:
+                low = mid
+            else:
+                high = mid
+        size = low
+        cells = diamond_cells(size, angle, width, height, whole)
+
+    # Join cells until there are exactly as many pieces as photos.
+    blocks = None
+    for attempt in range(30):
+        rng = random.Random(opt["seed"] * 7919 + 101 + attempt)
+        order = sorted(cells)
+        rng.shuffle(order)
+        free, blocks = set(cells), []
+        need = len(cells) - count
+        for i, j in order[:]:            # a few 2 x 2 pieces first
+            if need < 6:
+                break
+            square = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]
+            if all(c in free for c in square):
+                free -= set(square)
+                blocks.append((i, j, i + 1, j + 1))
+                need -= 3
+        for i, j in order:               # then pairs
+            if need <= 0:
+                break
+            if (i, j) not in free:
+                continue
+            steps = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+            rng.shuffle(steps)
+            for di, dj in steps:
+                other = (i + di, j + dj)
+                if other in free:
+                    free -= {(i, j), other}
+                    blocks.append((min(i, other[0]), min(j, other[1]),
+                                   max(i, other[0]), max(j, other[1])))
+                    need -= 1
+                    break
+        if need <= 0:
+            blocks += [(i, j, i, j) for i, j in free]
+            break
+        blocks = None
+    if blocks is None:
+        raise LayoutError("The diamonds could not be joined up to match "
+                          "the number of photos. Try fewer big diamonds.")
+
+    ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    vx, vy = -uy, ux
+    mx, my = width / 2.0, height / 2.0
+    gap = opt.get("spacing", 0)
+    pieces = []
+    for i0, j0, i1, j1 in blocks:
+        ci, cj = (i0 + i1) / 2.0, (j0 + j1) / 2.0
+        cx, cy = mx + size * (ci * ux + cj * vx), my + size * (ci * uy + cj * vy)
+        hu = (i1 - i0 + 1) * size / 2.0 - gap / 2.0
+        hv = (j1 - j0 + 1) * size / 2.0 - gap / 2.0
+        share = sum(cells[(i, j)] for i in range(i0, i1 + 1)
+                    for j in range(j0, j1 + 1)) / \
+            float((i1 - i0 + 1) * (j1 - j0 + 1))
+        pieces.append((hu * hv * share, cx, cy, max(hu, 2.0), max(hv, 2.0),
+                       (i1 - i0 + 1) * (j1 - j0 + 1)))
+    # Favourites get the biggest, best visible pieces.
+    pieces.sort(key=lambda piece: -piece[0])
+    rng = random.Random(opt["seed"] * 31 + 5)
+    favourites = [p for p in photos if p.favourite]
+    others = [p for p in photos if not p.favourite]
+    rng.shuffle(others)
+    queue = favourites + others
+    border = max(0, opt.get("border", 0))
+    for photo, (score, cx, cy, hu, hv, cellcount) in zip(queue, pieces):
+        k = max(0, min(border, int(min(hu, hv)) - 2))
+
+        def corners(a, b):
+            return [(cx + sa * a * ux + sb * b * vx,
+                     cy + sa * a * uy + sb * b * vy)
+                    for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        photo.poly = corners(hu, hv)
+        photo.inner = corners(hu - k, hv - k)
+        xs = [x for x, y in photo.inner]
+        ys = [y for x, y in photo.inner]
+        photo.x, photo.y = int(math.floor(min(xs))), int(math.floor(min(ys)))
+        photo.iw = int(math.ceil(max(xs))) - photo.x
+        photo.ih = int(math.ceil(max(ys))) - photo.y
+        photo.k = k
+        photo.w, photo.h = photo.iw, photo.ih
+        photo.tw, photo.th = photo.iw + 2 * k, photo.ih + 2 * k
+        photo.cx, photo.cy = cx, cy
+        photo.angle, photo.crop, photo.turned = 0.0, None, False
+    return width, height, None
+
+
 def solve(photos, opt, progress=None):
     """Compute the layout. Returns a dictionary describing the result."""
     if not photos:
@@ -1003,6 +1256,8 @@ def solve(photos, opt, progress=None):
         shape_info = shape_layout(photos, opt, shape, width, height, progress)
     elif opt["arrangement"] == "grid":
         width, height, hole = grid(photos, opt)
+    elif opt["arrangement"] == "diamonds":
+        width, height, hole = diamonds(photos, opt)
     else:
         # If a layout cannot be made, try again with more even photo sizes.
         attempts = [{}, {"balance": max(60, opt["balance"]), "contrast": 200},
@@ -1029,6 +1284,8 @@ def solve(photos, opt, progress=None):
         pass
     elif scatter:
         apply_scatter(photos, opt, width, height)
+    elif opt["arrangement"] == "diamonds":
+        pass
     else:
         apply_style(photos, opt)
     if progress:
@@ -1042,7 +1299,8 @@ def solve(photos, opt, progress=None):
         "radius": opt.get("corner_radius", 0) if opt.get("rounded") else 0,
         "border": opt.get("border", 0),
         "min_percent": min(ratios) * 100, "max_percent": max(ratios) * 100,
-        "fill": sum(p.w * p.h for p in photos) * 100.0 / (width * height),
+        "fill": (100.0 if opt["arrangement"] == "diamonds" else
+                 sum(p.w * p.h for p in photos) * 100.0 / (width * height)),
         "smallest": min(min(p.w, p.h) for p in photos),
     }
 
@@ -1062,6 +1320,22 @@ def collect_layers(layers, include_hidden):
         else:
             found.append(layer)
     return found
+
+
+def census_note(image, used, shape_used=False):
+    """The line for the previews: how many layers become photos."""
+    every = len(collect_layers(image.get_layers(), True))
+    used = len(used)
+    if used == every:
+        return "Photos used: all %d layers" % every
+    extra = []
+    if shape_used:
+        extra.append("1 used as the shape")
+    rest = every - used - (1 if shape_used else 0)
+    if rest > 0:
+        extra.append("%d hidden" % rest)
+    return "Photos used: %d of %d layers%s" % (
+        used, every, " (%s)" % ", ".join(extra) if extra else "")
 
 
 def canvas_size(preset, orientation, dpi):
@@ -1096,7 +1370,9 @@ def read_options(config):
         "shape_source": "shape-source", "shape_style": "fill-style",
         "shape_edge": "shape-edge", "path_order": "path-order",
         "path_follow": "path-follow", "path_spread": "path-spread",
-        "path_rows": "path-rows",
+        "path_rows": "path-rows", "use_all": "use-all",
+        "diamond_size": "diamond-size", "diamond_big": "diamond-big",
+        "diamond_edges": "diamond-edges", "diamond_angle": "diamond-angle",
     }
     opt = {key: config.get_property(prop) for key, prop in names.items()}
     size = canvas_size(config.get_property("preset"),
@@ -1285,35 +1561,113 @@ def read_path(image):
     return best
 
 
-def clip_to_shape(image, info):
-    """Cut everything outside the shape away (Edge: Cut to shape)."""
+def _mask_layer_from_source(source, image, kind):
+    """The shape at full resolution as a layer of the new image.
+
+    Returns (layer, x, y) in the source image's pixels, or None."""
+    if kind == "layer":
+        top = shape_layer_of(source)
+        got = Gimp.Layer.new_from_drawable(top, image)
+        ok, lx, ly = top.get_offsets()
+        image.insert_layer(got, None, 0)
+        return got, lx, ly
+    keep = None
+    if kind == "path":
+        paths = source.get_selected_paths() or []
+        if not paths:
+            paths = [p for p in source.get_paths() if p.get_visible()]
+        if not paths:
+            return None
+        keep = None if Gimp.Selection.is_empty(source) else \
+            Gimp.Selection.save(source)
+        source.select_item(Gimp.ChannelOps.REPLACE, paths[0])
+    try:
+        result = Gimp.Selection.bounds(source)
+        x1, y1, x2, y2 = (int(v) for v in tuple(result)[-4:])
+        w, h = x2 - x1, y2 - y1
+        if w < 1 or h < 1:
+            return None
+        temp = Gimp.Layer.new(source, "shape temp", w, h,
+                              Gimp.ImageType.RGBA_IMAGE, 100.0,
+                              Gimp.LayerMode.NORMAL)
+        source.insert_layer(temp, None, 0)
+        try:
+            temp.set_offsets(x1, y1)
+            temp.fill(Gimp.FillType.TRANSPARENT)
+            Gimp.context_set_foreground(Gegl.Color.new("white"))
+            temp.edit_fill(Gimp.FillType.FOREGROUND)   # keeps the soft edge
+            got = Gimp.Layer.new_from_drawable(temp, image)
+        finally:
+            source.remove_layer(temp)
+        image.insert_layer(got, None, 0)
+        return got, x1, y1
+    finally:
+        if kind == "path":
+            if keep is None:
+                Gimp.Selection.none(source)
+            else:
+                source.select_item(Gimp.ChannelOps.REPLACE, keep)
+                source.remove_channel(keep)
+
+
+def clip_to_shape(image, info, source=None):
+    """Cut everything outside the shape away (Edge: Cut to shape).
+
+    The cut follows the original selection, path or layer at full size, so
+    the edge is smooth. The small layout grid is only a fallback."""
     grid = info["grid"]
     gw, gh, cs = grid["gw"], grid["gh"], info["cs"]
     Gimp.context_set_feather(False)
-    try:
-        layer = Gimp.Layer.new(image, "shape", gw, gh,
-                               Gimp.ImageType.RGBA_IMAGE, 100,
-                               Gimp.LayerMode.NORMAL)
-        image.insert_layer(layer, None, 0)
-        pixels = bytearray(b"\xff" * (gw * gh * 4))
-        pixels[3::4] = bytes(grid["mask"])
-        buffer = layer.get_buffer()
-        buffer.set(Gegl.Rectangle.new(0, 0, gw, gh), "R'G'B'A u8",
-                   bytes(pixels))
-        buffer.flush()
-        layer.update(0, 0, gw, gh)
-        Gimp.context_set_interpolation(Gimp.InterpolationType.CUBIC)
-        layer.scale(int(round(gw * cs)), int(round(gh * cs)), False)
-        layer.set_offsets(int(round(info["ox"])), int(round(info["oy"])))
-        image.select_item(Gimp.ChannelOps.REPLACE, layer)
-        image.remove_layer(layer)
-    except Exception:                        # blocky but always works
-        first = True
-        for x, y, w, h in info["blocks"]:
-            image.select_rectangle(
-                Gimp.ChannelOps.REPLACE if first else Gimp.ChannelOps.ADD,
-                int(x), int(y), int(math.ceil(w)), int(math.ceil(h)))
-            first = False
+    done = False
+    kind = grid.get("kind")
+    if source is not None and kind in ("selection", "path", "layer"):
+        try:
+            got = _mask_layer_from_source(source, image, kind)
+            if got is not None:
+                layer, sx, sy = got
+                f = cs / float(grid["cell"])
+                try:
+                    Gimp.context_set_interpolation(
+                        Gimp.InterpolationType.CUBIC)
+                    new_w = max(1, int(round(layer.get_width() * f)))
+                    new_h = max(1, int(round(layer.get_height() * f)))
+                    if (new_w, new_h) != (layer.get_width(),
+                                          layer.get_height()):
+                        layer.scale(new_w, new_h, False)
+                    layer.set_offsets(
+                        int(round(info["ox"] + (sx - grid["ox"]) * f)),
+                        int(round(info["oy"] + (sy - grid["oy"]) * f)))
+                    image.select_item(Gimp.ChannelOps.REPLACE, layer)
+                    done = True
+                finally:
+                    image.remove_layer(layer)
+        except Exception:
+            done = False
+    if not done:
+        try:
+            layer = Gimp.Layer.new(image, "shape", gw, gh,
+                                   Gimp.ImageType.RGBA_IMAGE, 100,
+                                   Gimp.LayerMode.NORMAL)
+            image.insert_layer(layer, None, 0)
+            pixels = bytearray(b"\xff" * (gw * gh * 4))
+            pixels[3::4] = bytes(grid["mask"])
+            buffer = layer.get_buffer()
+            buffer.set(Gegl.Rectangle.new(0, 0, gw, gh), "R'G'B'A u8",
+                       bytes(pixels))
+            buffer.flush()
+            layer.update(0, 0, gw, gh)
+            Gimp.context_set_interpolation(Gimp.InterpolationType.CUBIC)
+            layer.scale(int(round(gw * cs)), int(round(gh * cs)), False)
+            layer.set_offsets(int(round(info["ox"])), int(round(info["oy"])))
+            image.select_item(Gimp.ChannelOps.REPLACE, layer)
+            image.remove_layer(layer)
+        except Exception:                    # blocky but always works
+            first = True
+            for x, y, w, h in info["blocks"]:
+                image.select_rectangle(
+                    Gimp.ChannelOps.REPLACE if first else Gimp.ChannelOps.ADD,
+                    int(x), int(y), int(math.ceil(w)), int(math.ceil(h)))
+                first = False
     Gimp.Selection.invert(image)
     for layer in image.get_layers():
         if not layer.has_alpha():
@@ -1325,9 +1679,12 @@ def clip_to_shape(image, info):
 def read_style(config):
     return {
         "border_color": config.get_property("border-color"),
+        "border_fill": config.get_property("border-fill"),
+        "diamond_crop": config.get_property("diamond-crop"),
         "rounded": config.get_property("rounded-corners"),
         "radius": config.get_property("corner-radius") / 100.0,
         "shadow": config.get_property("shadow"),
+        "shadow_color": config.get_property("shadow-color"),
         "opacity": config.get_property("shadow-opacity"),
         "angle": config.get_property("shadow-angle"),
         "distance": config.get_property("shadow-distance"),
@@ -1338,6 +1695,94 @@ def read_style(config):
 def needs_style(photo, style):
     return bool(photo.k or photo.angle or style["rounded"] or
                 style["shadow"])
+
+
+def has_cutout(layer):
+    """True when the photo has clearly transparent parts (a shaped photo)."""
+    try:
+        got = tuple(layer.histogram(Gimp.HistogramChannel.ALPHA, 0.0, 0.02))
+        pixels, count = float(got[-3]), float(got[-2])
+        return pixels > 0 and count / pixels > 0.005
+    except Exception:
+        return False
+
+
+def fill_frame(frame, style, width, height):
+    """Fill a border layer (or the selection in it) with colour or gradient."""
+    if style["border_fill"] == "gradient":
+        try:
+            frame.edit_gradient_fill(Gimp.GradientType.LINEAR, 0.0, False, 1,
+                                     0.0, True, 0.0, 0.0, float(width),
+                                     float(height))
+            return
+        except Exception:
+            pass                         # the plain colour is the fallback
+    Gimp.context_set_foreground(style["border_color"])
+    frame.edit_fill(Gimp.FillType.FOREGROUND)
+
+
+def blur_frame(image, layer, width, height, left, top, k, shaped):
+    """A blurred, slightly enlarged copy of the photo, to use as its border."""
+    frame = Gimp.Layer.new_from_drawable(layer, image)
+    image.insert_layer(frame, None, image.get_item_position(layer) + 1)
+    frame.scale(width, height, False)
+    frame.set_offsets(left, top)
+    sp_blur(frame, max(3.0, 0.6 * k))
+    if shaped:                           # make the soft edge solid again
+        try:
+            frame.curves_spline(Gimp.HistogramChannel.ALPHA,
+                                [0.0, 0.0, 0.003, 1.0, 1.0, 1.0])
+        except Exception:
+            pass
+    frame.set_name("Border")
+    return frame
+
+
+def add_border(image, layer, style, left, top, tile_w, tile_h, in_w, in_h,
+               k, outer, shaped, outline=None):
+    """A border layer under 'layer', merged with it. Returns the tile."""
+    frame, blank = None, True
+    if style["border_fill"] == "blur":
+        try:
+            frame = blur_frame(image, layer, tile_w, tile_h, left, top,
+                               k, shaped)
+            blank = False
+        except Exception:
+            frame, blank = None, True
+    if frame is None:
+        frame = Gimp.Layer.new(image, "Border", tile_w, tile_h,
+                               Gimp.ImageType.RGBA_IMAGE, 100.0,
+                               Gimp.LayerMode.NORMAL)
+        image.insert_layer(frame, None,
+                           image.get_item_position(layer) + 1)
+        frame.set_offsets(left, top)
+        frame.fill(Gimp.FillType.TRANSPARENT)
+    done = False
+    if shaped:                       # a shaped photo: the border follows
+        try:                         # its outline, not the rectangle
+            if outline:                  # exact corners, like a true diamond
+                select_polygon(image, outline)
+            else:
+                image.select_item(Gimp.ChannelOps.REPLACE, layer)
+                Gimp.Selection.grow(image, k)
+            if blank:
+                fill_frame(frame, style, tile_w, tile_h)
+            else:
+                Gimp.Selection.invert(image)
+                frame.edit_clear()
+            done = True
+        except Exception:
+            done = False
+        Gimp.Selection.none(image)
+    if not done:
+        if blank:
+            fill_frame(frame, style, tile_w, tile_h)
+        if outer > 0:
+            round_corners(image, frame, left, top, tile_w, tile_h, outer)
+        if outer - k > 0:
+            round_corners(image, layer, left + k, top + k, in_w, in_h,
+                          outer - k)
+    return image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)
 
 
 def make_tile(image, layer, photo, style):
@@ -1374,19 +1819,8 @@ def make_tile(image, layer, photo, style):
     Gimp.Selection.none(image)
     tile = layer
     if k > 0:
-        frame = Gimp.Layer.new(image, "Border", tile_w, tile_h,
-                               Gimp.ImageType.RGBA_IMAGE, 100.0,
-                               Gimp.LayerMode.NORMAL)
-        image.insert_layer(frame, None, image.get_item_position(layer) + 1)
-        frame.set_offsets(left, top)
-        Gimp.context_set_foreground(style["border_color"])
-        frame.fill(Gimp.FillType.FOREGROUND)
-        if outer > 0:
-            round_corners(image, frame, left, top, tile_w, tile_h, outer)
-        if outer - k > 0:
-            round_corners(image, layer, left + k, top + k, in_w, in_h,
-                          outer - k)
-        tile = image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)
+        tile = add_border(image, layer, style, left, top, tile_w, tile_h,
+                          in_w, in_h, k, outer, has_cutout(layer))
     elif outer > 0:
         round_corners(image, layer, left, top, in_w, in_h, outer)
 
@@ -1399,6 +1833,47 @@ def make_tile(image, layer, photo, style):
     tile.set_offsets(int(round(photo.cx - tile.get_width() / 2.0)),
                      int(round(photo.cy - tile.get_height() / 2.0)))
     return tile
+
+
+def select_polygon(image, points):
+    segs = []
+    for x, y in points:
+        segs += [float(x), float(y)]
+    try:
+        image.select_polygon(Gimp.ChannelOps.REPLACE, segs)
+    except TypeError:
+        image.select_polygon(Gimp.ChannelOps.REPLACE, len(segs), segs)
+
+
+def make_diamond_tile(image, layer, photo, style):
+    """One piece of the diagonal collage: the photo, upright, cut to its
+    diamond (or rotated rectangle), with the border following the outline."""
+    k, in_w, in_h = photo.k, photo.iw, photo.ih
+    f = max(in_w / float(layer.get_width()), in_h / float(layer.get_height()))
+    new_w = max(in_w, int(math.ceil(layer.get_width() * f)))
+    new_h = max(in_h, int(math.ceil(layer.get_height() * f)))
+    layer.scale(new_w, new_h, False)
+    layer.add_alpha()
+    keep = {"centre": 0.5, "high": 0.3, "top": 0.0}[style["diamond_crop"]]
+    layer.resize(in_w, in_h, -((new_w - in_w) // 2),
+                 -int((new_h - in_h) * keep))
+    layer.set_offsets(photo.x, photo.y)
+    Gimp.Selection.none(image)
+    Gimp.context_set_antialias(True)
+    Gimp.context_set_feather(False)
+    select_polygon(image, photo.inner)
+    Gimp.Selection.invert(image)
+    layer.edit_clear()
+    Gimp.Selection.none(image)
+    if k > 0:
+        xs = [x for x, y in photo.poly]
+        ys = [y for x, y in photo.poly]
+        left, top = int(math.floor(min(xs))), int(math.floor(min(ys)))
+        return add_border(image, layer, style, left, top,
+                          int(math.ceil(max(xs))) - left,
+                          int(math.ceil(max(ys))) - top, in_w, in_h, k, 0,
+                          True, photo.poly)
+    return layer
 
 
 def add_shadow(image, tile, style):
@@ -1414,7 +1889,7 @@ def add_shadow(image, tile, style):
     shadow.set_offsets(x - pad, y - pad)
     shadow.fill(Gimp.FillType.TRANSPARENT)
     image.select_item(Gimp.ChannelOps.REPLACE, tile)     # the tile's outline
-    Gimp.context_set_foreground(Gegl.Color.new("black"))
+    Gimp.context_set_foreground(style["shadow_color"])
     shadow.edit_fill(Gimp.FillType.FOREGROUND)
     Gimp.Selection.none(image)
     if soft > 0:
@@ -1455,6 +1930,16 @@ def remember_settings(image, result, page, total):
         pass                    # a missing comment is not a problem
 
 
+def shift_diamonds(photos, dx, dy):
+    """Move the diamond pieces (their geometry) by (dx, dy)."""
+    for p in photos:
+        if getattr(p, "poly", None):
+            p.x, p.y = p.x + dx, p.y + dy
+            p.cx, p.cy = p.cx + dx, p.cy + dy
+            p.poly = [(x + dx, y + dy) for x, y in p.poly]
+            p.inner = [(x + dx, y + dy) for x, y in p.inner]
+
+
 def build(source, photos, result, config, page=1, total=1):
     """Create the collage from the computed layout."""
     width, height = result["width"], result["height"]
@@ -1462,16 +1947,24 @@ def build(source, photos, result, config, page=1, total=1):
                 and not result.get("shape") and not result.get("path"))
     rgb = source.get_base_type() == Gimp.ImageBaseType.RGB
     style = read_style(config)
+    # Diamonds are cut on a larger canvas: a selection cannot leave the
+    # canvas, so pieces at the edge would not be cut cleanly. The canvas is
+    # cropped back to its real size afterwards.
+    spare = 0
+    if any(getattr(p, "poly", None) for p in photos):
+        spare = min(20000, max(max(p.tw, p.th) for p in photos) + 4)
+        shift_diamonds(photos, spare, spare)
 
     Gimp.context_push()
     image = source
     try:
         if in_place:
             image.undo_group_start()
-            image.resize(width, height, 0, 0)
+            image.resize(width + 2 * spare, height + 2 * spare, 0, 0)
         else:
             image = Gimp.Image.new_with_precision(
-                width, height, Gimp.ImageBaseType.RGB, source.get_precision())
+                width + 2 * spare, height + 2 * spare,
+                Gimp.ImageBaseType.RGB, source.get_precision())
             image.undo_disable()
             profile = source.get_color_profile()
             if rgb and profile:
@@ -1492,7 +1985,13 @@ def build(source, photos, result, config, page=1, total=1):
                 layer.set_name(name)
                 layer.set_visible(True)
                 layer.set_color_tag(tag)
-            if needs_style(photo, style):
+            if getattr(photo, "poly", None):
+                layer = make_diamond_tile(image, layer, photo, style)
+                layer.set_name(name)
+                layer.set_color_tag(tag)
+                if style["shadow"]:
+                    add_shadow(image, layer, style)
+            elif needs_style(photo, style):
                 layer = make_tile(image, layer, photo, style)
                 layer.set_name(name)
                 layer.set_color_tag(tag)
@@ -1508,8 +2007,10 @@ def build(source, photos, result, config, page=1, total=1):
                 layer.set_offsets(photo.x, photo.y)
             Gimp.progress_update((i + 1) / float(len(photos)))
 
+        if spare:
+            image.crop(width, height, spare, spare)
         if result.get("shape") and result["shape"]["cut"]:
-            clip_to_shape(image, result["shape"])
+            clip_to_shape(image, result["shape"], source)
         if config.get_property("add-background"):
             add_background(image, config.get_property("background-color"))
         scatter = (result.get("shape") is not None or
@@ -1522,6 +2023,8 @@ def build(source, photos, result, config, page=1, total=1):
         if not in_place:
             remember_settings(image, result, page, total)
     finally:
+        if spare:
+            shift_diamonds(photos, -spare, -spare)
         Gimp.context_pop()
         if image is not None:
             if in_place:
@@ -1554,6 +2057,10 @@ def describe(photos, result, dpi, page=None):
             result["smallest"] * mm, memory))
     if result["shadow"]:
         text += "\nShadows are not drawn in this preview."
+    if result.get("shape") and result["shape"].get("forced"):
+        text += ("\nThe photos did not fit the shape, so the looser 'use "
+                 "all photos' layout was used. Some photos may stick out of "
+                 "the outline.")
     if result["relaxed"]:
         text += ("\nPhoto sizes were evened out to make this layout fit. Less "
                  "spacing gives a truer result.")
@@ -1590,7 +2097,7 @@ def confirm_huge(result, dpi):
     return answer == Gtk.ResponseType.OK
 
 
-def preview_dialog(pages, results, dpi):
+def preview_dialog(pages, results, dpi, note=""):
     """Show the layout as rectangles. Returns 'build', 'back', 'shuffle'."""
     dialog = Gtk.Dialog(title="Collage preview")
     dialog.add_button("_Back to settings", 1)
@@ -1620,9 +2127,11 @@ def preview_dialog(pages, results, dpi):
         current["page"], current["result"] = index, result
         current["shapes"] = [
             (sum(1 for c in cut if p.w * p.h >= c), p.favourite,
-             p.cx, p.cy, p.tw, p.th, 0.0 if p.turned else p.angle, p.k)
+             p.cx, p.cy, p.tw, p.th, 0.0 if p.turned else p.angle, p.k,
+             getattr(p, "poly", None), getattr(p, "inner", None))
             for p in photos]
-        label.set_text(describe(photos, result, dpi, (index + 1, len(pages))))
+        label.set_text(describe(photos, result, dpi, (index + 1, len(pages)))
+                       + ("\n" + note if note else ""))
         area.queue_draw()
 
     def outline(cr, w, h, r):
@@ -1671,7 +2180,30 @@ def preview_dialog(pages, results, dpi):
                     cr.rectangle(bx * scale, by * scale, bw * scale,
                                  bh * scale)
                 cr.clip()
-        for band, favourite, cx, cy, w, h, angle, k in current["shapes"]:
+        for (band, favourite, cx, cy, w, h, angle, k, poly,
+             inner) in current["shapes"]:
+            if poly:                        # a diamond piece
+                cr.save()
+                for points, colour in ((poly, (0.92, 0.92, 0.92)),
+                                       (inner, colours[band])):
+                    if points is poly and k <= 0:
+                        continue
+                    cr.set_source_rgb(*colour)
+                    for number, (px, py) in enumerate(points):
+                        (cr.move_to if number == 0 else cr.line_to)(
+                            px * scale, py * scale)
+                    cr.close_path()
+                    cr.fill()
+                if favourite:
+                    cr.set_source_rgb(0.85, 0.1, 0.1)
+                    cr.set_line_width(2)
+                    for number, (px, py) in enumerate(inner):
+                        (cr.move_to if number == 0 else cr.line_to)(
+                            px * scale, py * scale)
+                    cr.close_path()
+                    cr.stroke()
+                cr.restore()
+                continue
             cr.save()
             cr.translate(cx * scale, cy * scale)
             if angle:
@@ -1728,7 +2260,13 @@ def relevant_settings(config):
                 config.get_property("fill-style") == "scatter")
                or arrangement == "scatter")
     loose = along and config.get_property("fill-style") == "scatter"
+    diamond = arrangement == "diamonds"
     return {
+        "diamond-size": diamond, "diamond-big": diamond,
+        "diamond-edges": diamond, "diamond-angle": diamond,
+        "diamond-crop": diamond,
+        "margin": not diamond,
+        "rounded-corners": not diamond,
         "arrangement": not shaped,
         "centre-contrast": arrangement in ZONED,
         "frame-opening": arrangement == "frame",
@@ -1738,13 +2276,15 @@ def relevant_settings(config):
         "sizing-mode": not shaped,
         "resize-percent": (not shaped and
                            config.get_property("sizing-mode") == "auto-canvas"),
-        "favourite-size": not shaped,
-        "favourite-position": arrangement not in ("frame", "shape"),
+        "favourite-size": not shaped and not diamond,
+        "favourite-position": arrangement not in ("frame", "shape",
+                                                  "diamonds"),
         "photos-per-page": config.get_property("pages-mode") == "per-page",
         "page-count": config.get_property("pages-mode") == "count",
         "page-order": config.get_property("pages-mode") != "off",
         "fill-style": shaped,
         "shape-edge": shaped and not along,
+        "use-all": shaped and not along,
         "path-order": along,
         "path-follow": along,
         "path-rows": along,
@@ -1755,10 +2295,16 @@ def relevant_settings(config):
         "scatter-flatten": scatter or shaped,
         "flatten": not (scatter or shaped),
         "spacing": not scatter,
-        "tilt-mode": not (scatter or along),
-        "tilt-angle": not (scatter or along) and tilt == "same",
-        "tilt-random": not (scatter or along) and tilt == "random",
-        "corner-radius": config.get_property("rounded-corners"),
+        "tilt-mode": not (scatter or along or diamond),
+        "tilt-angle": not (scatter or along or diamond) and tilt == "same",
+        "tilt-random": not (scatter or along or diamond) and
+        tilt == "random",
+        "corner-radius": (config.get_property("rounded-corners") and
+                          not diamond),
+        "border-fill": config.get_property("border-width") > 0,
+        "border-color": (config.get_property("border-width") > 0 and
+                         config.get_property("border-fill") == "colour"),
+        "shadow-color": config.get_property("shadow"),
         "shadow-opacity": config.get_property("shadow"),
         "shadow-angle": config.get_property("shadow"),
         "shadow-distance": config.get_property("shadow"),
@@ -1766,6 +2312,11 @@ def relevant_settings(config):
     }
 
 
+ROWS_STYLE = {
+    "border-fill": ("Border", [("colour", "Colour"),
+                               ("gradient", "Gradient"),
+                               ("blur", "Blurred photo")]),
+}
 ROWS_COLLAGE = {
     "output": ("Output", [("new", "New image"),
                           ("current", "Rearrange this image")]),
@@ -1836,7 +2387,8 @@ def settings_dialog(procedure, config):
                  "tilt-random", "corner-radius", "border-width",
                  "shadow-opacity", "shadow-angle", "shadow-distance",
                  "shadow-softness", "photos-per-page", "page-count",
-                 "scatter-overlap", "scatter-rotation", "path-spread"):
+                 "scatter-overlap", "scatter-rotation", "path-spread",
+                 "diamond-size", "diamond-big", "diamond-angle"):
         dialog.get_scale_entry(name, 1.0)
 
     # One tab per group, so the window stays short enough for any screen.
@@ -1852,15 +2404,17 @@ def settings_dialog(procedure, config):
             "balance", "interpolation", "include-hidden"]),
         ("style", "Photo style", [
             "tilt-mode", "tilt-angle", "tilt-random", "rounded-corners",
-            "corner-radius", "border-width", "border-color", "shadow",
-            "shadow-opacity", "shadow-angle", "shadow-distance",
+            "corner-radius", "border-width", "border-fill", "shadow",
+            "shadow-color", "shadow-opacity", "shadow-angle", "shadow-distance",
             "shadow-softness"]),
         ("shapes", "Shapes and overlap", [
-            "shape-source", "fill-style", "shape-edge", "path-order",
+            "shape-source", "fill-style", "shape-edge", "use-all", "path-order",
             "path-follow", "path-rows", "path-spread", "scatter-overlap",
             "scatter-rotation", "scatter-outside", "scatter-flatten"]),
         ("extras", "Favourites and variation", [
-            "favourite-size", "favourite-position", "effort", "seed"]),
+            "favourite-size", "favourite-position", "diamond-size",
+            "diamond-big", "diamond-edges", "diamond-angle", "diamond-crop",
+            "effort", "seed"]),
     )
     pages, custom, row_handlers = {}, {}, []
     for tab, title, names in tabs:
@@ -1868,6 +2422,19 @@ def settings_dialog(procedure, config):
         if tab == "canvas":
             pages[tab] = fill_page(dialog, config, tab + "-page", names,
                                    ROWS_COLLAGE, custom, row_handlers)
+        elif tab == "style":
+            pages[tab] = fill_page(dialog, config, tab + "-page", names,
+                                   ROWS_STYLE, custom, row_handlers)
+            try:               # the colour button joins the radio row
+                colour = dialog.get_widget("border-color", GObject.TYPE_NONE)
+                if colour.get_parent() is not None:
+                    colour.get_parent().remove(colour)
+                custom["border-fill"].pack_start(colour, False, False, 0)
+                custom["border-fill"].reorder_child(colour, 2)   # next to
+                colour.show()                                    # "Colour"
+                custom["border-color"] = colour
+            except Exception:
+                pass
         else:
             pages[tab] = dialog.fill_box(tab + "-page", names)
     shape_note = Gtk.Label()
@@ -1948,7 +2515,8 @@ def settings_dialog(procedure, config):
     handlers += [config.connect("notify::" + n, grey_out)
                  for n in ("arrangement", "sizing-mode", "tilt-mode",
                            "shape-source", "fill-style",
-                           "rounded-corners", "shadow", "pages-mode")]
+                           "rounded-corners", "shadow", "pages-mode",
+                           "border-width", "border-fill")]
     accepted = dialog.run()
     if notebook is not None:
         LAST_TAB[0] = notebook.get_current_page()
@@ -1992,6 +2560,7 @@ def run(procedure, run_mode, image, drawables, config, data):
                 if not options["path"]:
                     options["shape"] = read_shape(image,
                                                   options["shape_source"])
+                    options["shape"]["kind"] = options["shape_source"]
             except Exception as problem:     # never fail silently
                 if not interactive:
                     return finish(Gimp.PDBStatusType.EXECUTION_ERROR,
@@ -2000,6 +2569,7 @@ def run(procedure, run_mode, image, drawables, config, data):
                 ask = True
                 continue
         turn = (options["tilt_mode"] == "same" and
+                options["arrangement"] != "diamonds" and
                 not uses_scatter(options) and
                 abs(options["tilt_angle"]) == 90)
         photos = [Photo(layer,
@@ -2020,8 +2590,10 @@ def run(procedure, run_mode, image, drawables, config, data):
             continue
 
         if action == "preview":
-            choice = preview_dialog(pages, results,
-                                    config.get_property("dpi"))
+            choice = preview_dialog(
+                pages, results, config.get_property("dpi"),
+                census_note(image, layers,
+                            options["shape_source"] == "layer"))
             if choice == "cancel":
                 return finish(Gimp.PDBStatusType.CANCEL)
             if choice == "back":
@@ -2401,7 +2973,7 @@ def sheet_dialog(procedure, config):
 SHEET_TAB = [0]
 
 
-def sheet_preview(plan, opt, names, config):
+def sheet_preview(plan, opt, names, config, note=""):
     """The pages as boxes with captions. Returns 'build', 'back', 'cancel'."""
     def colour(name, fallback):
         try:
@@ -2491,7 +3063,8 @@ def sheet_preview(plan, opt, names, config):
     def show_page(index):
         current["page"] = index
         label.set_text("%d x %d px, %d columns x %d rows, page %d of %d" % (
-            width, height, opt["columns"], plan["rows"], index + 1, total))
+            width, height, opt["columns"], plan["rows"], index + 1, total)
+            + ("\n" + note if note else ""))
         area.queue_draw()
 
     area.connect("draw", draw)
@@ -2547,7 +3120,8 @@ def run_sheet(procedure, run_mode, image, drawables, config, data):
                                for l in layers], opt)
             if action == "preview":
                 answer = sheet_preview(plan, opt,
-                                       [names[id(l)] for l in layers], config)
+                                       [names[id(l)] for l in layers], config,
+                                       census_note(image, layers))
                 if answer == "cancel":
                     return finish(Gimp.PDBStatusType.CANCEL)
                 if answer == "back":
@@ -2584,12 +3158,14 @@ def make_sheet_procedure(plugin, name):
         Gimp.ProcedureSensitivityMask.DRAWABLES |
         Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
     proc.set_menu_label("Contact _Sheet...")
-    proc.add_menu_path("<Image>/Filters/Combine")
+    proc.add_menu_path(MENU_PATH)
     proc.set_documentation(
         "Make contact sheets from all layers",
         "Puts every layer, uncropped, into a grid of captioned boxes, page "
         "after page, as new flattened images.", name)
-    proc.set_attribution("Collage Montage", "Collage Montage", "2026")
+    proc.set_attribution("Patrice Laborda (PixLab)",
+                         "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
+                         "https://github.com/PatLabGit/GIMP-Stuff", "2026")
     rw = GObject.ParamFlags.READWRITE
 
     def choice(prop, label, entries, default, hint=""):
@@ -2667,6 +3243,666 @@ def make_sheet_procedure(plugin, name):
     return proc
 
 
+# ---------------------------------------------------------------------------
+# Shape Photos: give every photo its own shape
+# ---------------------------------------------------------------------------
+
+SHAPES_PROC = "python-fu-shape-photos"
+MENU_PATH = "<Image>/Filters/Combine/Collage Montage & Shape"
+SP_BUILT_IN = ("circle", "rectangle", "diamond", "triangle", "hexagon",
+               "polygon", "star", "heart", "flower")
+SP_RATIOS = {"square": 1.0, "4:3": 4 / 3.0, "3:4": 3 / 4.0,
+             "16:9": 16 / 9.0, "9:16": 9 / 16.0}
+SP_CROP = {"centre": 0.5, "high": 0.3, "top": 0.0}
+SP_GRID = 96
+
+
+def sp_round_polygon(points, roundness):
+    """A closed outline with rounded corners. Roundness goes from 0 to 100."""
+    if roundness <= 0:
+        return list(points)
+    out, count = [], len(points)
+    for i in range(count):
+        before, here, after = points[i - 1], points[i], points[(i + 1) % count]
+        d1 = (before[0] - here[0], before[1] - here[1])
+        d2 = (after[0] - here[0], after[1] - here[1])
+        l1, l2 = math.hypot(*d1), math.hypot(*d2)
+        if l1 < 1e-9 or l2 < 1e-9:
+            out.append(here)
+            continue
+        cut = min(l1, l2) * 0.5 * roundness / 100.0
+        a = (here[0] + d1[0] / l1 * cut, here[1] + d1[1] / l1 * cut)
+        b = (here[0] + d2[0] / l2 * cut, here[1] + d2[1] / l2 * cut)
+        for k in range(9):
+            t = k / 8.0
+            out.append(((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * here[0] +
+                        t * t * b[0],
+                        (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * here[1] +
+                        t * t * b[1]))
+    return out
+
+
+def sp_outline(kind, points, rotation, roundness):
+    """The shape as a closed outline that exactly fills a box from -1 to 1."""
+    def ring(count, start, radius=1.0):
+        return [(radius * math.cos(math.radians(start + 360.0 * i / count)),
+                 radius * math.sin(math.radians(start + 360.0 * i / count)))
+                for i in range(count)]
+
+    points = max(3, min(int(points), 12))
+    if kind == "circle":
+        shape = ring(180, 0)
+    elif kind == "rectangle":
+        shape = sp_round_polygon([(-1, -1), (1, -1), (1, 1), (-1, 1)],
+                                 roundness)
+    elif kind == "diamond":
+        shape = sp_round_polygon([(0, -1), (1, 0), (0, 1), (-1, 0)],
+                                 roundness)
+    elif kind == "triangle":
+        shape = sp_round_polygon(ring(3, -90), roundness)
+    elif kind == "hexagon":
+        shape = sp_round_polygon(ring(6, 0), roundness)
+    elif kind == "polygon":
+        shape = sp_round_polygon(ring(points, -90), roundness)
+    elif kind == "star":
+        inner = max(0.35, min(0.7, 0.4 + 0.02 * (points - 5)))
+        tips = []
+        for i in range(points * 2):
+            angle = math.radians(-90 + 180.0 * i / points)
+            radius = 1.0 if i % 2 == 0 else inner
+            tips.append((radius * math.cos(angle), radius * math.sin(angle)))
+        shape = sp_round_polygon(tips, roundness)
+    elif kind == "heart":
+        shape = []
+        for i in range(240):
+            t = 2 * math.pi * i / 240.0
+            shape.append((16 * math.sin(t) ** 3,
+                          -(13 * math.cos(t) - 5 * math.cos(2 * t) -
+                            2 * math.cos(3 * t) - math.cos(4 * t))))
+    elif kind == "flower":
+        shape = []
+        for i in range(360):
+            t = 2 * math.pi * i / 360.0
+            r = 0.3 + 0.7 * abs(math.cos(points * t / 2.0))
+            shape.append((r * math.cos(t - math.pi / 2),
+                          r * math.sin(t - math.pi / 2)))
+    else:
+        raise LayoutError("Unknown shape: %s" % kind)
+    if rotation % 360:
+        c, s = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
+        shape = [(x * c - y * s, x * s + y * c) for x, y in shape]
+    xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    return [((x - x0) / (x1 - x0) * 2 - 1, (y - y0) / (y1 - y0) * 2 - 1)
+            for x, y in shape]
+
+
+def sp_cells(outline, n=SP_GRID):
+    """Which cells of an n x n grid over the box lie completely inside.
+
+    A cell only counts when it is inside at its top, middle and bottom, so
+    thin points (the notch of a heart) are never cut into the photo."""
+    rows, count = [], len(outline)
+    step = 2.0 / n
+    for j in range(n):
+        row = None
+        for part in (0.04, 0.5, 0.96):
+            y = -1 + (j + part) * step
+            xs = []
+            for i in range(count):
+                (x1, y1), (x2, y2) = outline[i], outline[(i + 1) % count]
+                if (y1 <= y) != (y2 <= y):
+                    xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+            xs.sort()
+            line = bytearray(n)
+            for k in range(0, len(xs) - 1, 2):
+                first = int(math.ceil((xs[k] + 1) * n / 2.0 - 1e-9))
+                last = int(math.floor((xs[k + 1] + 1) * n / 2.0 + 1e-9))
+                for i in range(max(0, first), min(n, last)):
+                    line[i] = 1
+            row = line if row is None else bytearray(
+                a & b for a, b in zip(row, line))
+        rows.append(row)
+    return rows
+
+
+def sp_sums(rows, n=SP_GRID):
+    """Running totals, so any rectangle of cells can be counted at once."""
+    table = [[0] * (n + 1) for _ in range(n + 1)]
+    for j in range(n):
+        run = 0
+        for i in range(n):
+            run += rows[j][i]
+            table[j + 1][i + 1] = table[j][i + 1] + run
+    return table
+
+
+def sp_fit(table, ratio, n=SP_GRID):
+    """The biggest centred-ish rectangle that lies inside the shape.
+
+    'ratio' is its width over its height measured in box units. Returns
+    (half width in box units, centre x, centre y); the box is -1 to 1."""
+    offsets = [k * 0.1 for k in range(-7, 8)]
+
+    def inside(u):
+        v = u / ratio
+        for cy in offsets:
+            j0 = int(math.floor((cy - v + 1) * n / 2.0))
+            j1 = int(math.ceil((cy + v + 1) * n / 2.0))
+            if j0 < 0 or j1 > n or j1 <= j0:
+                continue
+            for cx in offsets:
+                i0 = int(math.floor((cx - u + 1) * n / 2.0))
+                i1 = int(math.ceil((cx + u + 1) * n / 2.0))
+                if i0 < 0 or i1 > n or i1 <= i0:
+                    continue
+                total = (table[j1][i1] - table[j0][i1] - table[j1][i0] +
+                         table[j0][i0])
+                if total == (i1 - i0) * (j1 - j0):
+                    return cx, cy
+        return None
+
+    low, high, best = 0.0, min(1.0, ratio), None
+    for _ in range(14):
+        mid = (low + high) / 2.0
+        got = inside(mid)
+        if got:
+            low, best = mid, (mid, got[0], got[1])
+        else:
+            high = mid
+    if best is None:
+        return 0.05, 0.0, 0.0
+    return best[0] * 0.99, best[1], best[2]
+
+
+def sp_boxes(sizes, spec, fit_for):
+    """Tile box (width, height) and placement for each photo.
+
+    'sizes' are the photos' pixel sizes. Returns one dictionary each."""
+    out, enlarged = [], 0.0
+    for pw, ph in sizes:
+        aspect = pw / float(ph)
+        ratio = spec["ratio"] or aspect
+        if ratio is None or ratio <= 0:
+            ratio = aspect
+        info = {}
+        if spec["fit"] == "whole":
+            u, cx, cy = fit_for(aspect / ratio)
+            bw = pw / u
+            info.update(u=u, cx=cx, cy=cy)
+        else:
+            bw = min(float(pw), ph * ratio)
+        bh = bw / ratio
+        if spec["size"] == "pixels":
+            k = spec["pixels"] / max(bw, bh)
+        elif spec["size"] == "percent":
+            k = spec["percent"] / 100.0
+        else:
+            k = 1.0
+        bw, bh = max(8, int(round(bw * k))), max(8, int(round(bh * k)))
+        if spec["fit"] == "whole":
+            scale = info["u"] * bw / float(pw)
+        else:
+            scale = max(bw / float(pw), bh / float(ph))
+        enlarged = max(enlarged, scale)
+        info.update(bw=bw, bh=bh)
+        out.append(info)
+    return out, enlarged
+
+
+def sp_shelves(boxes, gap):
+    """Positions that lay the tiles out in rows. Returns (positions, w, h)."""
+    total = sum((b["bw"] + gap) * (b["bh"] + gap) for b in boxes)
+    width = max(max(b["bw"] for b in boxes) + 2 * gap,
+                int(math.sqrt(total) * 1.4))
+    while True:
+        x = y = gap
+        row_h, spots = 0, []
+        for b in boxes:
+            if x + b["bw"] + gap > width and x > gap:
+                x, y, row_h = gap, y + row_h + gap, 0
+            spots.append((x, y))
+            x += b["bw"] + gap
+            row_h = max(row_h, b["bh"])
+        height = y + row_h + gap
+        if height <= MAX_SIDE or width >= MAX_SIDE:
+            break
+        width = min(MAX_SIDE, int(width * 1.5))
+    return spots, width, min(height, MAX_SIDE)
+
+
+def sp_select(image, spec, x, y, bw, bh):
+    """Select the shape in the tile at (x, y). Crisp, anti-aliased."""
+    Gimp.context_set_antialias(True)
+    Gimp.context_set_feather(False)
+    kind = spec["kind"]
+    turned = spec["rotation"] % 360
+    if kind == "circle":
+        image.select_ellipse(Gimp.ChannelOps.REPLACE, x, y, bw, bh)
+    elif kind == "rectangle" and not turned:
+        if spec["roundness"] > 0:
+            r = spec["roundness"] / 100.0 * min(bw, bh) / 2.0
+            image.select_round_rectangle(Gimp.ChannelOps.REPLACE, x, y,
+                                         bw, bh, r, r)
+        else:
+            image.select_rectangle(Gimp.ChannelOps.REPLACE, x, y, bw, bh)
+    else:
+        segs = []
+        for px, py in spec["outline"]:
+            segs += [x + (px + 1) * bw / 2.0, y + (py + 1) * bh / 2.0]
+        try:
+            image.select_polygon(Gimp.ChannelOps.REPLACE, segs)
+        except TypeError:
+            image.select_polygon(Gimp.ChannelOps.REPLACE, len(segs), segs)
+
+
+def sp_blur(layer, amount):
+    try:
+        blur = Gimp.DrawableFilter.new(layer, "gegl:gaussian-blur", "")
+        config = blur.get_config()
+        config.set_property("std-dev-x", float(amount))
+        config.set_property("std-dev-y", float(amount))
+        layer.merge_filter(blur)
+    except Exception:
+        pass                         # a sharp copy is better than none
+
+
+def sp_tile(image, layer, spec, box, x, y):
+    """Shape one photo. 'layer' is in the image. Returns the finished layer."""
+    name, tag = layer.get_name(), layer.get_color_tag()
+    pw, ph = layer.get_width(), layer.get_height()
+    bw, bh = box["bw"], box["bh"]
+    Gimp.Selection.none(image)
+
+    def cover(item):
+        s = max(bw / float(pw), bh / float(ph))
+        nw, nh = max(bw, int(math.ceil(pw * s))), max(bh,
+                                                      int(math.ceil(ph * s)))
+        item.scale(nw, nh, False)
+        item.add_alpha()
+        item.resize(bw, bh, -((nw - bw) // 2),
+                    -int((nh - bh) * SP_CROP[spec["crop"]]))
+        item.set_offsets(x, y)
+
+    extra = None
+    if spec["fit"] == "fill":
+        cover(layer)
+    else:
+        if spec["empty"] == "blur":
+            extra = Gimp.Layer.new_from_drawable(layer, image)
+            image.insert_layer(extra, layer.get_parent(),
+                               image.get_item_position(layer) + 1)
+        sw = max(1, int(round(box["u"] * bw)))
+        sh = max(1, int(round(sw * ph / float(pw))))
+        layer.scale(sw, sh, False)
+        layer.add_alpha()
+        layer.resize(bw, bh,
+                     int(round((box["cx"] + 1) * bw / 2.0 - sw / 2.0)),
+                     int(round((box["cy"] + 1) * bh / 2.0 - sh / 2.0)))
+        layer.set_offsets(x, y)
+        if spec["empty"] == "blur":
+            pw, ph = extra.get_width(), extra.get_height()
+            cover(extra)
+            sp_blur(extra, 0.04 * max(bw, bh))
+        elif spec["empty"] == "colour":
+            extra = Gimp.Layer.new(image, "fill", bw, bh,
+                                   Gimp.ImageType.RGBA_IMAGE, 100.0,
+                                   Gimp.LayerMode.NORMAL)
+            image.insert_layer(extra, layer.get_parent(),
+                               image.get_item_position(layer) + 1)
+            Gimp.context_set_foreground(spec["colour"])
+            extra.edit_fill(Gimp.FillType.FOREGROUND)
+            extra.set_offsets(x, y)
+        if extra is not None:
+            layer = image.merge_down(layer,
+                                     Gimp.MergeType.CLIP_TO_BOTTOM_LAYER)
+    # The cut: the outline is drawn for this tile's own size.
+    if spec["mask"] is not None:
+        mask = Gimp.Layer.new_from_drawable(spec["mask"], image)
+        image.insert_layer(mask, None, 0)
+        mask.scale(bw, bh, False)
+        mask.set_offsets(x, y)
+        image.select_item(Gimp.ChannelOps.REPLACE, mask)
+        image.remove_layer(mask)
+    else:
+        sp_select(image, spec, x, y, bw, bh)
+    Gimp.Selection.invert(image)
+    if not layer.has_alpha():
+        layer.add_alpha()
+    layer.edit_clear()
+    Gimp.Selection.none(image)
+    layer.set_name(name)
+    layer.set_color_tag(tag)
+    return layer
+
+
+def sp_custom(source, image, kind):
+    """A shape drawn by the user: cells for fitting, mask layer for cutting."""
+    grid = read_shape(source, kind)
+    gw, gh, cell = grid["gw"], grid["gh"], grid["cell"]
+    rows = grid["rows"]
+    filled = [i for i, r in enumerate(rows) if r]
+    y0, y1 = filled[0], filled[-1] + 1
+    x0 = min(r[0][0] for r in rows if r)
+    x1 = max(r[-1][1] for r in rows if r)
+    n = SP_GRID
+    cells = []
+    for j in range(n):
+        gy = min(gh - 1, y0 + int((j + 0.5) * (y1 - y0) / n))
+        line = bytearray(n)
+        for i in range(n):
+            gx = min(gw - 1, x0 + int((i + 0.5) * (x1 - x0) / n))
+            line[i] = 1 if grid["mask"][gy * gw + gx] > 127 else 0
+        cells.append(line)
+    got = _mask_layer_from_source(source, image, kind)
+    if got is None:
+        raise LayoutError("The shape could not be read.")
+    base, lx, ly = got
+    sx, sy = grid["ox"] + x0 * cell, grid["oy"] + y0 * cell
+    sw, sh = (x1 - x0) * cell, (y1 - y0) * cell
+    base.resize(max(1, int(sw)), max(1, int(sh)),
+                -int(sx - lx), -int(sy - ly))
+    base.set_visible(False)
+    return cells, base, sw / float(sh)
+
+
+def read_shape_options(config):
+    names = {
+        "kind": "shape-kind", "points": "shape-points",
+        "rotation": "shape-rotation", "roundness": "shape-roundness",
+        "proportion": "proportion", "fit": "fit-mode", "empty": "empty-fill",
+        "crop": "crop-position", "size": "tile-size",
+        "pixels": "tile-pixels", "percent": "tile-percent",
+        "output": "output", "gap": "tile-gap",
+        "hidden": "include-hidden", "interpolation": "interpolation"}
+    spec = {key: config.get_property(prop) for key, prop in names.items()}
+    spec["colour"] = config.get_property("empty-colour")
+    return spec
+
+
+def run_shapes(procedure, run_mode, image, drawables, config, data):
+    def finish(status, message=None):
+        error = GLib.Error(message) if message else None
+        return procedure.new_return_values(status, error)
+
+    interactive = run_mode == Gimp.RunMode.INTERACTIVE
+    if interactive:
+        GimpUi.init(SHAPES_PROC)
+        if not shape_dialog(procedure, config):
+            return finish(Gimp.PDBStatusType.CANCEL)
+    spec = read_shape_options(config)
+    kind = spec["kind"]
+    custom = kind not in SP_BUILT_IN
+    layers = collect_layers(image.get_layers(), spec["hidden"])
+    if custom and kind == "layer":
+        top = shape_layer_of(image).get_id()
+        layers = [l for l in layers if l.get_id() != top]
+    if not layers:
+        return finish(Gimp.PDBStatusType.EXECUTION_ERROR,
+                      "There are no photo layers to shape.")
+    in_place = spec["output"] == "current"
+    side = spec["output"] == "side"
+    Gimp.context_push()
+    new_image, mask = None, None
+    try:
+        target = image
+        if not in_place:
+            target = Gimp.Image.new_with_precision(
+                64 if side else image.get_width(),
+                64 if side else image.get_height(),
+                Gimp.ImageBaseType.RGB, image.get_precision())
+            target.undo_disable()
+            profile = image.get_color_profile()
+            if image.get_base_type() == Gimp.ImageBaseType.RGB and profile:
+                target.set_color_profile(profile)
+            new_image = target
+        else:
+            image.undo_group_start()
+        Gimp.context_set_interpolation(interpolation_type(
+            spec["interpolation"]))
+        Gimp.context_set_antialias(True)
+        Gimp.context_set_feather(False)
+
+        if custom:
+            cells, mask, drawn = sp_custom(image, target, kind)
+            spec["ratio"] = drawn if spec["proportion"] == "drawn" else None
+        else:
+            spec["outline"] = sp_outline(kind, spec["points"],
+                                         spec["rotation"], spec["roundness"])
+            cells = sp_cells(spec["outline"])
+            spec["ratio"] = None
+        if spec["proportion"] in SP_RATIOS:
+            spec["ratio"] = SP_RATIOS[spec["proportion"]]
+        spec["mask"] = mask
+        table = sp_sums(cells)
+        cache = {}
+
+        def fit_for(ratio):
+            key = round(ratio, 2)
+            if key not in cache:
+                cache[key] = sp_fit(table, ratio)
+            return cache[key]
+
+        sizes = [(l.get_width(), l.get_height()) for l in layers]
+        boxes, biggest = sp_boxes(sizes, spec, fit_for)
+        if not side:
+            spots = []
+            for layer, box in zip(layers, boxes):
+                ok, lx, ly = layer.get_offsets()
+                spots.append((int(lx + layer.get_width() / 2.0 -
+                                  box["bw"] / 2.0),
+                              int(ly + layer.get_height() / 2.0 -
+                                  box["bh"] / 2.0)))
+        else:
+            spots, width, height = sp_shelves(boxes, spec["gap"])
+            target.resize(width, height, 0, 0)
+        if not side:
+            # A selection cannot leave the canvas, so the canvas grows to
+            # hold every shaped photo (like Image > Fit Canvas to Layers).
+            full_w, full_h = image.get_width(), image.get_height()
+            x0 = min([0] + [sx for sx, sy in spots])
+            y0 = min([0] + [sy for sx, sy in spots])
+            x1 = max([full_w] + [sx + b["bw"]
+                                 for (sx, sy), b in zip(spots, boxes)])
+            y1 = max([full_h] + [sy + b["bh"]
+                                 for (sx, sy), b in zip(spots, boxes)])
+            if x0 < 0 or y0 < 0 or x1 > full_w or y1 > full_h:
+                target.resize(int(x1 - x0), int(y1 - y0), int(-x0), int(-y0))
+                spots = [(sx - x0, sy - y0) for sx, sy in spots]
+        Gimp.progress_init("Shape Photos")
+        for i, (layer, box, spot) in enumerate(zip(layers, boxes, spots)):
+            if not in_place:
+                name, tag = layer.get_name(), layer.get_color_tag()
+                layer = Gimp.Layer.new_from_drawable(layer, target)
+                target.insert_layer(layer, None,
+                                    len(target.get_layers()))
+                layer.set_name(name)
+                layer.set_color_tag(tag)
+                layer.set_visible(True)
+            sp_tile(target, layer, spec, box, spot[0], spot[1])
+            Gimp.progress_update((i + 1) / float(len(layers)))
+        if mask is not None:
+            target.remove_layer(mask)
+    except LayoutError as problem:
+        if mask is not None:
+            try:
+                (new_image or image).remove_layer(mask)
+            except Exception:
+                pass
+        if in_place:
+            image.undo_group_end()
+        Gimp.context_pop()
+        return finish(Gimp.PDBStatusType.EXECUTION_ERROR, str(problem))
+    if in_place:
+        image.undo_group_end()
+    else:
+        new_image.undo_enable()
+        Gimp.Display.new(new_image)
+    Gimp.context_pop()
+    Gimp.progress_end()
+    Gimp.displays_flush()
+    if interactive and biggest > 1.01:
+        Gimp.message("Some photos were enlarged, up to %.0f%%, and may look "
+                     "soft. Choose a smaller tile size." % (biggest * 100))
+    return finish(Gimp.PDBStatusType.SUCCESS)
+
+
+SHAPE_TAB = [0]
+
+
+def shape_dialog(procedure, config):
+    dialog = GimpUi.ProcedureDialog.new(procedure, config, "Shape Photos")
+    dialog.set_ok_label("_Shape photos")
+    dialog.set_size_request(560, -1)
+    for name in ("shape-points", "shape-rotation", "shape-roundness",
+                 "tile-pixels", "tile-percent", "tile-gap"):
+        dialog.get_scale_entry(name, 1.0)
+    tabs = (
+        ("shape", "Shape", ["output", "shape-kind", "shape-points",
+                            "shape-rotation", "shape-roundness",
+                            "proportion"]),
+        ("photos", "Photos", ["fit-mode", "crop-position", "empty-fill",
+                              "empty-colour", "tile-size", "tile-pixels",
+                              "tile-percent", "tile-gap",
+                              "interpolation", "include-hidden"]),
+    )
+    for tab, title, names in tabs:
+        dialog.get_label(tab + "-title", title, False, False)
+        dialog.fill_box(tab + "-page", names)
+    notebook = dialog.fill_notebook(
+        "tabs", [tab + "-title" for tab, _, _ in tabs],
+        [tab + "-page" for tab, _, _ in tabs])
+    dialog.fill(["tabs"])
+    if notebook is not None:
+        notebook.set_current_page(SHAPE_TAB[0])
+
+    def grey_out(*_args):
+        kind = config.get_property("shape-kind")
+        built = kind in SP_BUILT_IN
+        fit = config.get_property("fit-mode")
+        size = config.get_property("tile-size")
+        useful = {
+            "shape-points": kind in ("polygon", "star", "flower"),
+            "shape-rotation": built and kind != "circle",
+            "shape-roundness": kind in ("rectangle", "diamond", "triangle",
+                                        "hexagon", "polygon", "star"),
+            "crop-position": fit == "fill",
+            "empty-fill": fit == "whole",
+            "empty-colour": (fit == "whole" and
+                             config.get_property("empty-fill") == "colour"),
+            "tile-pixels": size == "pixels",
+            "tile-percent": size == "percent",
+            "tile-gap": config.get_property("output") == "side",
+        }
+        for name, ok in useful.items():
+            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            if widget:
+                widget.set_sensitive(ok)
+
+    grey_out()
+    handlers = [config.connect("notify::" + n, grey_out)
+                for n in ("shape-kind", "fit-mode", "tile-size",
+                          "empty-fill", "output")]
+    accepted = dialog.run()
+    if notebook is not None:
+        SHAPE_TAB[0] = notebook.get_current_page()
+    for handler in handlers:
+        config.disconnect(handler)
+    dialog.destroy()
+    return bool(accepted)
+
+
+def make_shapes_procedure(plugin, name):
+    proc = Gimp.ImageProcedure.new(
+        plugin, name, Gimp.PDBProcType.PLUGIN, run_shapes, None)
+    proc.set_image_types("*")
+    proc.set_sensitivity_mask(
+        Gimp.ProcedureSensitivityMask.DRAWABLE |
+        Gimp.ProcedureSensitivityMask.DRAWABLES |
+        Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
+    proc.set_menu_label("Shape _Photos...")
+    proc.add_menu_path(MENU_PATH)
+    proc.set_documentation(
+        "Give every photo a shape",
+        "Cuts every layer into a circle, heart, star or any other shape, "
+        "each photo on its own layer.", name)
+    proc.set_attribution("Patrice Laborda (PixLab)",
+                         "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
+                         "https://github.com/PatLabGit/GIMP-Stuff", "2026")
+    rw = GObject.ParamFlags.READWRITE
+
+    def choice(prop, label, entries, default, hint=""):
+        proc.add_choice_argument(prop, label, hint, make_choice(entries),
+                                 default, rw)
+
+    def integer(prop, label, low, high, default, hint=""):
+        proc.add_int_argument(prop, label, hint, low, high, default, rw)
+
+    def boolean(prop, label, default, hint=""):
+        proc.add_boolean_argument(prop, label, hint, default, rw)
+
+    choice("shape-kind", "Shape", [
+        ("circle", "Circle (an ellipse for wide photos)"),
+        ("rectangle", "Rectangle (Roundness rounds the corners)"),
+        ("diamond", "Diamond"), ("triangle", "Triangle"),
+        ("hexagon", "Hexagon"),
+        ("polygon", "Polygon (Points = number of sides)"),
+        ("star", "Star (Points = number of tips)"),
+        ("heart", "Heart"),
+        ("flower", "Flower (Points = number of petals)"),
+        ("selection", "Your selection"),
+        ("path", "Your path (the inside of it)"),
+        ("layer", "Your top layer (its opaque part)")], "circle",
+        "Selection, path and top layer use the same rules as Collage "
+        "Montage. The top layer is not shaped, it only gives the shape")
+    integer("shape-points", "Points (sides, tips or petals)", 3, 12, 5)
+    integer("shape-rotation", "Rotation (degrees)", 0, 360, 0)
+    integer("shape-roundness", "Roundness of the corners (%)", 0, 100, 0,
+            "0 keeps sharp corners, as in a crisp diamond")
+    choice("proportion", "Proportions of the shape", [
+        ("photo", "Same as each photo"), ("square", "Square 1:1"),
+        ("4:3", "Landscape 4:3"), ("3:4", "Portrait 3:4"),
+        ("16:9", "Wide 16:9"), ("9:16", "Tall 9:16"),
+        ("drawn", "As drawn (your own shape only)")], "photo",
+        "'Same as each photo' stretches the shape to the photo's "
+        "proportions: a circle becomes an ellipse on a wide photo")
+    choice("fit-mode", "Photo in the shape", [
+        ("fill", "Fill the shape: the photo is cropped to fit"),
+        ("whole", "Whole photo inside the shape")], "fill")
+    choice("crop-position", "Crop position", [
+        ("centre", "Centre"),
+        ("high", "A little high (keeps faces)"),
+        ("top", "Top")], "centre",
+        "Which part of the photo is kept when it has to be cropped")
+    choice("empty-fill", "The empty part of the shape", [
+        ("blur", "A blurred, enlarged copy of the photo"),
+        ("colour", "A colour")], "blur",
+        "A layer is always a rectangle, so the part of the shape the photo "
+        "does not cover is filled")
+    Gegl.init(None)
+    proc.add_color_argument("empty-colour", "Colour", "", True,
+                            Gegl.Color.new("white"), rw)
+    choice("tile-size", "Size of the shaped photos", [
+        ("own", "Each photo keeps its own size"),
+        ("pixels", "All the same: longest side in pixels"),
+        ("percent", "Each photo scaled to a percentage")], "own")
+    integer("tile-pixels", "Longest side (px)", 16, 12000, 800)
+    integer("tile-percent", "Percentage of the original size", 5, 400, 100)
+    choice("output", "Result", [
+        ("new", "New image, layers in the same places"),
+        ("side", "New image, side by side (huge image, slower)"),
+        ("current", "This image (its layers are changed)")], "new",
+        "'New image' keeps the photos where they are, on top of each "
+        "other, so the image stays about as big as the original")
+    integer("tile-gap", "Space between the photos (px)", 0, 300, 20,
+            "Only for the side by side result")
+    choice("interpolation", "Resize quality", [
+        ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
+        ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
+    boolean("include-hidden", "Include hidden layers", False)
+    return proc
+
+
 def make_choice(entries):
     choice = Gimp.Choice.new()
     for number, (nick, label) in enumerate(entries):
@@ -2679,11 +3915,13 @@ class CollageMontage(Gimp.PlugIn):
         return False
 
     def do_query_procedures(self):
-        return [PROC_NAME, SHEET_PROC]
+        return [PROC_NAME, SHEET_PROC, SHAPES_PROC]
 
     def do_create_procedure(self, name):
         if name == SHEET_PROC:
             return make_sheet_procedure(self, name)
+        if name == SHAPES_PROC:
+            return make_shapes_procedure(self, name)
         proc = Gimp.ImageProcedure.new(
             self, name, Gimp.PDBProcType.PLUGIN, run, None)
         proc.set_image_types("*")
@@ -2692,12 +3930,14 @@ class CollageMontage(Gimp.PlugIn):
             Gimp.ProcedureSensitivityMask.DRAWABLES |
             Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
         proc.set_menu_label("Collage Monta_ge...")
-        proc.add_menu_path("<Image>/Filters/Combine")
+        proc.add_menu_path(MENU_PATH)
         proc.set_documentation(
             "Arrange all layers as a photo collage",
             "Packs every layer, without cropping or distortion, into a "
             "collage. Layers with a colour tag are favourites.", name)
-        proc.set_attribution("Collage Montage", "Collage Montage", "2026")
+        proc.set_attribution("Patrice Laborda (PixLab)",
+                         "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
+                         "https://github.com/PatLabGit/GIMP-Stuff", "2026")
 
         rw = GObject.ParamFlags.READWRITE
 
@@ -2757,7 +3997,8 @@ class CollageMontage(Gimp.PlugIn):
             ("balanced", "Balanced: big photos spread out"),
             ("frame", "Frame (empty centre)"),
             ("grid", "Grid: identical boxes"),
-            ("scatter", "Scattered prints: overlapping")], "mosaic")
+            ("scatter", "Scattered prints: overlapping"),
+            ("diamonds", "Diamonds: diagonal mosaic")], "mosaic")
         integer("centre-contrast", "Size contrast (%)", 150, 500, 300,
                 "Largest against smallest, for the centre and ring layouts")
         integer("frame-opening", "Frame opening (%)", 10, 80, 45,
@@ -2804,6 +4045,12 @@ class CollageMontage(Gimp.PlugIn):
             ("whole", "Whole photos: nothing is cut"),
             ("cut", "Cut to shape: photos reach the edge")], "whole",
             "Cut to shape trims the photos that cross the outline")
+        boolean("use-all", "Use all photos, whatever it takes", False,
+                "Normally the photos only go inside the shape. If they do "
+                "not fit, you get a message. With this ticked, a second, "
+                "looser try shrinks the photos and lets some stick out of "
+                "the outline a little, so every photo is used. Tick Cut to "
+                "shape to trim the parts that stick out.")
         boolean("scatter-flatten", "Flatten when done (one layer)", True,
                 "Untick to keep every photo on its own layer, so you can "
                 "fine tune them. Several pages are always flattened.")
@@ -2816,6 +4063,20 @@ class CollageMontage(Gimp.PlugIn):
             ("arrangement", "Follow the arrangement"),
             ("centre", "Centre"), ("spread", "Spread evenly")],
             "arrangement")
+        integer("diamond-size", "Diamonds across (0 = automatic)", 0, 60, 0,
+                "How many diamonds fit across the canvas. 0 chooses the size "
+                "that matches your number of photos")
+        integer("diamond-big", "Big diamonds (% of the photos)", 0, 40, 15,
+                "Some pieces join 2 or 4 cells into a bigger photo. "
+                "Favourites get the biggest ones")
+        choice("diamond-edges", "Pieces at the canvas edge", [
+            ("cut", "Keep them, cut by the edge"),
+            ("whole", "Whole diamonds only")], "cut")
+        integer("diamond-angle", "Angle of the grid (degrees)", 20, 70, 45,
+                "45 gives true diamonds")
+        choice("diamond-crop", "Which part of the photo to keep", [
+            ("centre", "Centre"), ("high", "A little high (keeps faces)"),
+            ("top", "Top")], "centre")
         boolean("add-background", "Add a background colour", True)
 
         Gegl.init(None)
@@ -2842,10 +4103,15 @@ class CollageMontage(Gimp.PlugIn):
                 12, "50 makes circles from square photos")
         integer("border-width", "Border width (px)", 0, 100, 0,
                 "0 means no border")
+        choice("border-fill", "Border", [
+            ("colour", "Colour"), ("gradient", "Active gradient"),
+            ("blur", "Blurred copy of the photo")], "colour")
         proc.add_color_argument("border-color", "Border colour", "", True,
                                 Gegl.Color.new("white"), rw)
         boolean("shadow", "Shadow", False,
                 "Gives each photo a soft shadow. Slower with many photos.")
+        proc.add_color_argument("shadow-color", "Shadow colour", "", True,
+                                Gegl.Color.new("black"), rw)
         integer("shadow-opacity", "Shadow opacity (%)", 0, 100, 60)
         integer("shadow-angle", "Shadow direction (degrees)", 0, 360, 315,
                 "0 is right, 90 is up, 315 is down and right")

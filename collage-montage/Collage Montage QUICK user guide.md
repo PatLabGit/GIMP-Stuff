@@ -2,9 +2,10 @@
 
 A GIMP 3 plug-in that turns **all the layers of an image into a photo collage** or a **contact sheet**. Nothing is cropped or stretched (except Grid with *Crop* and *Cut to shape*), and the gaps between photos are exact.
 
-It adds two menu entries, both in **Filters > Combine**:
+It adds three menu entries, grouped in **Filters > Combine > Collage Montage & Shape** (restart GIMP to see the new group):
 - **Collage Montage...** for collages.
 - **Contact Sheet...** for captioned thumbnail pages (see section 10).
+- **Shape Photos...** gives every photo its own shape: circle, heart, star... (see section 12).
 
 ---
 
@@ -18,7 +19,7 @@ It adds two menu entries, both in **Filters > Combine**:
 ## 2. Use (30 seconds)
 
 1. **File > Open as Layers...** and pick your photos. One photo = one layer.
-2. **Filters > Combine > Collage Montage...**
+2. **Filters > Combine > Collage Montage & Shape > Collage Montage...**
 3. Pick a canvas (for example **A2**), keep the other settings, click **Preview**.
 4. Happy? Click **Build collage**. A new image opens. Your original layers are untouched.
 
@@ -36,6 +37,7 @@ It adds two menu entries, both in **Filters > Combine**:
 | **Frame** | Photos around the edge, **empty centre** | A title or a picture you add yourself |
 | **Grid** | Identical boxes, like stamps on a sheet | A tidy, regular look |
 | **Scattered prints** | Overlapping photos, a little turned, like prints on a table | A relaxed, natural look |
+| **Diamonds: diagonal mosaic** | A square grid turned 45 degrees: every photo sits upright in a diamond, some photos get a bigger piece, and the pieces at the edge are cut by the canvas | A bold, modern look (travel posters, covers) |
 
 **Rings** needs about 60 photos or more. With fewer, don't expect clear rings.
 
@@ -71,13 +73,14 @@ Settings that don't apply to your choices are **greyed out**. That's normal.
 ### Photo style
 - **Tilt:** off, the same angle for all photos, or a random angle for each (up to 15 degrees). 90 degrees turns the photos with no loss of space.
 - **Rounded corners:** the radius is a percentage of the shorter side. 50% makes circles from square photos.
-- **Border width and colour:** a frame around each photo.
-- **Shadow:** off by default. Opacity, direction, distance and softness. Slower with many photos.
+- **Border width and fill:** a frame around each photo. *Colour* uses the colour button on the same row, *Gradient* uses the gradient that is active in GIMP, and *Blurred photo* uses a blurred, enlarged copy of the photo itself (slower with many photos). On shaped photos (hearts, circles... made with Shape Photos, or any layer with transparent parts) the border follows the outline of the shape, not the rectangle.
+- **Shadow:** off by default. Colour (black by default), opacity, direction, distance and softness. The shadow follows the outline of shaped photos too. Slower with many photos.
 
 ### Shapes and overlap
 - **Fill a shape:** the photos fill an outline. Choose where the shape comes from (section 6).
 - **Shape filling:** *Tidy rows* (best with 100 photos or more) or *Scattered prints* (30 photos or more).
 - **Shape edge:** *Whole photos* (nothing is cut) or *Cut to shape* (photos reach the edge and are trimmed to the outline).
+- **Use all photos, whatever it takes:** off by default. If the photos do not fit the shape you get a message. With this ticked, a second, looser layout shrinks the photos and lets some stick out of the outline a little, so every photo is used. Tick *Cut to shape* as well to trim the parts that stick out.
 - **Order along the path, Turn photos to follow the path, Rows along the path, Spread across the path:** for the path line (section 6).
 - **Overlap, Rotation, Allow photos outside the canvas:** for Scattered prints.
 - **Flatten when done:** for Scattered prints and shapes, ticked by default.
@@ -85,6 +88,7 @@ Settings that don't apply to your choices are **greyed out**. That's normal.
 ### Favourites and variation
 - **Favourite size:** a favourite is made larger (150 = about 1.5 times wider and taller).
 - **Favourite position:** follow the arrangement, centre, or spread evenly.
+- **Diamonds only** (greyed out for the other arrangements): *Diamonds across* (0 = automatic, the size is chosen to match your number of photos), *Big diamonds* (% of the photos that get a bigger piece made of 2 or 4 cells; favourites get the biggest ones), *Pieces at the canvas edge* (keep them cut by the edge, or whole diamonds only), *Angle of the grid* (45 = true diamonds) and *Which part of the photo to keep* (centre, a little high for faces, or top). The space between photos is the normal *Space between photos*, and the border and shadow follow the diamonds. Tilt, rounded corners and the outer margin are not used.
 - **Optimisation effort:** higher tries more layouts, and takes longer.
 - **Seed number (0 to 999999):** changes the random part of the layout. The same seed, photos and settings give the same result. Reshuffle in the Preview adds 1 to it. It is also saved in the image comment of the result.
 
@@ -113,7 +117,7 @@ Then:
 - **Scattered prints:** loose and overlapping. On a path line, **Spread across the path** sets how far the photos wander sideways.
 - **Rows along the path** (path line): 1 to 3 rows side by side. With more rows the photos zigzag along the path and can be bigger.
 - **Order along the path** (path line): *Bottom to top* or *Top to bottom* of the layer stack, or *Random* (follows the seed).
-- **Cut to shape** needs a smooth edge: use a shape at least a few hundred pixels wide.
+- **Cut to shape** cuts along your original selection, path or layer at full size, so the edge is as smooth as the shape itself. A selection with hard edges gives a sharp cut; for a softer cut use **Select > Feather** first, or a shape layer with soft edges.
 
 Tips: Tidy rows fills about 70 to 80% of a shape, because the rows stay straight. A very thin shape with many photos gives a "too small" message: use a bigger canvas or fewer photos.
 
@@ -132,7 +136,7 @@ Set **Split into pages** on the Canvas tab for many photos (by photos per page, 
 
 ## 8. Buttons
 
-- **Preview:** shows the layout as coloured rectangles, with the final size, how much the photos are resized and the memory needed. The window can be enlarged. Red outlines are favourites. Shadows are not drawn in the Preview.
+- **Preview:** shows the layout as coloured rectangles, with the final size, how much the photos are resized and the memory needed. The last line tells how many layers are used: *Photos used: 193 of 195 layers (1 used as the shape, 1 hidden)*. Hidden layers are skipped unless *Include hidden layers* is ticked. The Contact Sheet preview shows the same line. The window can be enlarged. Red outlines are favourites. Shadows are not drawn in the Preview.
   - **Reshuffle:** a different layout.
   - **Back to settings:** returns to the tab you were on.
   - **Build collage:** creates the image.
@@ -185,3 +189,27 @@ Photos are never cropped: each one fits its box, bottom-aligned above its captio
 ## 11. If something goes wrong
 
 Open **Windows > Dockable Dialogs > Error Console** and send the exact message, with your settings and the number of photos.
+
+---
+
+## 12. Shape Photos
+
+**Filters > Combine > Collage Montage & Shape > Shape Photos...** cuts every layer into a shape, each photo staying on its own layer with its own name. Use the result alone, or feed it to **Collage Montage** to pack the shaped photos into a collage.
+
+**Tab Shape**
+- **Result:** *New image* (default: the shaped photos keep their places, one on top of the other, as in the original, so the image stays about as big), *New image, side by side* (every photo laid out in rows: a huge image and slower, and the space between photos is set on the Photos tab) or *This image* (its own layers are cut in place; Edit > Undo brings them back).
+- **Shape:** circle, rectangle, diamond, triangle, hexagon, polygon, star, heart, flower, or your own: the current selection, the path, or the top layer's opaque part (same rules as section 6). With your own shape, the top layer is not shaped.
+- **Points:** sides of a polygon, tips of a star, petals of a flower.
+- **Rotation:** turns the shape, 0 to 360 degrees.
+- **Roundness of the corners:** 0 keeps sharp corners (a crisp diamond), higher values round them.
+- **Proportions of the shape:** *Same as each photo* (default: the shape is stretched to each photo's proportions, so a circle becomes an ellipse on a wide photo), or a fixed 1:1, 4:3, 3:4, 16:9, 9:16, or *As drawn* for your own shape.
+
+**Tab Photos**
+- **Photo in the shape:** *Fill the shape* (default; the photo is cropped to fit) or *Whole photo inside the shape* (the photo is made as big as it can be inside the outline).
+- **Crop position** (Fill): *Centre*, *A little high* (keeps more of the top, where faces usually are) or *Top*.
+- **The empty part of the shape** (Whole photo): *A blurred, enlarged copy of the photo* (default) or *A colour*.
+- **Size of the shaped photos:** *Each photo keeps its own size* (default, nothing is enlarged), *All the same* (longest side in pixels) or *a percentage* of the original. A message tells you if photos were enlarged.
+
+If a shaped photo is bigger than the canvas (a big photo with *Whole photo inside the shape* makes a bigger shape), the canvas grows by itself to hold it, like **Image > Fit Canvas to Layers**. GIMP can only cut inside the canvas.
+
+The edges of the built-in shapes are drawn at each photo's own size, so they stay crisp and smooth.
