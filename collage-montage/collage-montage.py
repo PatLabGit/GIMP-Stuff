@@ -1400,6 +1400,7 @@ def add_background(image, color):
     image.insert_layer(layer, None, len(image.get_layers()))
     Gimp.context_set_foreground(color)
     layer.fill(Gimp.FillType.FOREGROUND)
+    return layer
 
 
 def round_corners(image, layer, x, y, width, height, radius):
@@ -1680,11 +1681,13 @@ def read_style(config):
     return {
         "border_color": config.get_property("border-color"),
         "border_fill": config.get_property("border-fill"),
+        "stamp": config.get_property("stamp-edge"),
         "diamond_crop": config.get_property("diamond-crop"),
         "rounded": config.get_property("rounded-corners"),
         "radius": config.get_property("corner-radius") / 100.0,
         "shadow": config.get_property("shadow"),
         "shadow_color": config.get_property("shadow-color"),
+        "shadow_separate": config.get_property("shadow-separate"),
         "opacity": config.get_property("shadow-opacity"),
         "angle": config.get_property("shadow-angle"),
         "distance": config.get_property("shadow-distance"),
@@ -1738,6 +1741,72 @@ def blur_frame(image, layer, width, height, left, top, k, shaped):
     return frame
 
 
+def stamp_spots(left, top, width, height, radius, outer):
+    """Centres of the holes, on the outline of the (rounded) rectangle."""
+    pitch = 3.0 * radius
+    corner = min(float(outer), width / 2.0, height / 2.0)
+    if corner < 2:                       # sharp corners: a hole on each one
+        spots = []
+        across = max(1, int(round(width / pitch)))
+        for i in range(across + 1):
+            x = left + i * width / float(across)
+            spots += [(x, top), (x, top + height)]
+        down = max(1, int(round(height / pitch)))
+        for j in range(1, down):
+            y = top + j * height / float(down)
+            spots += [(left, y), (left + width, y)]
+        return spots
+    # Rounded corners: the holes follow the straight sides and the curves.
+    r = corner
+    parts = []                           # (length, point at distance d)
+    corners = ((left + width - r, top + r, -90), (left + width - r,
+               top + height - r, 0), (left + r, top + height - r, 90),
+               (left + r, top + r, 180))
+    straight = ((width - 2 * r, (left + r, top), (1, 0)),
+                (height - 2 * r, (left + width, top + r), (0, 1)),
+                (width - 2 * r, (left + width - r, top + height), (-1, 0)),
+                (height - 2 * r, (left, top + height - r), (0, -1)))
+    for number in range(4):
+        length, start, direction = straight[number]
+        parts.append((length, lambda d, st=start, di=direction:
+                      (st[0] + di[0] * d, st[1] + di[1] * d)))
+        cx, cy, begin = corners[number]
+        parts.append((math.pi * r / 2.0, lambda d, cx=cx, cy=cy, b=begin:
+                      (cx + r * math.cos(math.radians(b) + d / r),
+                       cy + r * math.sin(math.radians(b) + d / r))))
+    total = sum(length for length, _ in parts)
+    count = max(4, int(round(total / pitch)))
+    spots = []
+    for i in range(count):
+        at = i * total / float(count)
+        for length, point in parts:
+            if at <= length:
+                spots.append(point(max(0.0, at)))
+                break
+            at -= length
+    return spots
+
+
+def stamp_holes(image, frame, left, top, width, height, k, level, outer=0):
+    """Postage stamp perforation: half round holes along the outer edge.
+
+    Low levels give big, few holes; high levels small, many. The size follows
+    the border width, and a hole goes at most 85% into the border."""
+    radius = k * (0.85 - 0.65 * (level - 1) / 99.0)
+    if radius < 2.0:
+        return
+    Gimp.context_set_antialias(True)
+    Gimp.context_set_feather(False)
+    first = True
+    for x, y in stamp_spots(left, top, width, height, radius, outer):
+        image.select_ellipse(
+            Gimp.ChannelOps.REPLACE if first else Gimp.ChannelOps.ADD,
+            x - radius, y - radius, 2 * radius, 2 * radius)
+        first = False
+    frame.edit_clear()
+    Gimp.Selection.none(image)
+
+
 def add_border(image, layer, style, left, top, tile_w, tile_h, in_w, in_h,
                k, outer, shaped, outline=None):
     """A border layer under 'layer', merged with it. Returns the tile."""
@@ -1782,6 +1851,12 @@ def add_border(image, layer, style, left, top, tile_w, tile_h, in_w, in_h,
         if outer - k > 0:
             round_corners(image, layer, left + k, top + k, in_w, in_h,
                           outer - k)
+        if style.get("stamp", 0) > 0 and not shaped:
+            try:
+                stamp_holes(image, frame, left, top, tile_w, tile_h, k,
+                            style["stamp"], outer)
+            except Exception:
+                Gimp.Selection.none(image)
     return image.merge_down(layer, Gimp.MergeType.EXPAND_AS_NECESSARY)
 
 
@@ -1877,7 +1952,10 @@ def make_diamond_tile(image, layer, photo, style):
 
 
 def add_shadow(image, tile, style):
-    """A soft shadow layer just below 'tile'."""
+    """A soft shadow layer just below 'tile'.
+
+    Returns (shadow, baked). 'baked' means its opacity is in its pixels, so
+    it can be merged into the photo without making the photo see-through."""
     soft, distance = style["softness"], style["distance"]
     pad = int(distance + 3 * soft) + 2
     _, x, y = tile.get_offsets()
@@ -1890,7 +1968,11 @@ def add_shadow(image, tile, style):
     shadow.fill(Gimp.FillType.TRANSPARENT)
     image.select_item(Gimp.ChannelOps.REPLACE, tile)     # the tile's outline
     Gimp.context_set_foreground(style["shadow_color"])
+    baked = not style["shadow_separate"]
+    if baked:                        # the opacity goes into the pixels
+        Gimp.context_set_opacity(float(style["opacity"]))
     shadow.edit_fill(Gimp.FillType.FOREGROUND)
+    Gimp.context_set_opacity(100.0)
     Gimp.Selection.none(image)
     if soft > 0:
         try:
@@ -1904,15 +1986,32 @@ def add_shadow(image, tile, style):
     angle = math.radians(style["angle"])
     shadow.set_offsets(x - pad + int(round(distance * math.cos(angle))),
                        y - pad - int(round(distance * math.sin(angle))))
+    if baked:
+        return shadow, True
     shadow.set_opacity(float(style["opacity"]))
-    return shadow
+    return shadow, False
 
 
-def flatten_image(image, name):
-    """One layer, keeping transparency."""
+def shadowed(image, tile, style, name, tag):
+    """Give 'tile' its shadow: on its own layer, or merged into the photo."""
+    shadow, baked = add_shadow(image, tile, style)
+    if baked and not style["shadow_separate"]:
+        tile = image.merge_down(tile, Gimp.MergeType.EXPAND_AS_NECESSARY)
+        tile.set_name(name)
+        tile.set_color_tag(tag)
+    return tile
+
+
+def flatten_image(image, name, keep=None):
+    """One layer, keeping transparency. The layer 'keep' (the background)
+    stays separate, so its colour can be changed afterwards."""
+    if keep is not None:
+        keep.set_visible(False)
     layer = image.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
     if layer is not None:
         layer.set_name(name)
+    if keep is not None:
+        keep.set_visible(True)
 
 
 def remember_settings(image, result, page, total):
@@ -1990,13 +2089,13 @@ def build(source, photos, result, config, page=1, total=1):
                 layer.set_name(name)
                 layer.set_color_tag(tag)
                 if style["shadow"]:
-                    add_shadow(image, layer, style)
+                    layer = shadowed(image, layer, style, name, tag)
             elif needs_style(photo, style):
                 layer = make_tile(image, layer, photo, style)
                 layer.set_name(name)
                 layer.set_color_tag(tag)
                 if style["shadow"]:
-                    add_shadow(image, layer, style)
+                    layer = shadowed(image, layer, style, name, tag)
             else:
                 new_w, new_h = photo.crop or (photo.w, photo.h)
                 if (layer.get_width(), layer.get_height()) != (new_w, new_h):
@@ -2011,15 +2110,18 @@ def build(source, photos, result, config, page=1, total=1):
             image.crop(width, height, spare, spare)
         if result.get("shape") and result["shape"]["cut"]:
             clip_to_shape(image, result["shape"], source)
+        background = None
         if config.get_property("add-background"):
-            add_background(image, config.get_property("background-color"))
+            background = add_background(
+                image, config.get_property("background-color"))
         scatter = (result.get("shape") is not None or
                    result.get("path") is not None or
                    config.get_property("arrangement") == "scatter")
         if total > 1 or config.get_property(
                 "scatter-flatten" if scatter else "flatten"):
             flatten_image(image, "Collage" if total == 1 else
-                          "Collage, page %d of %d" % (page, total))
+                          "Collage, page %d of %d" % (page, total),
+                          background)
         if not in_place:
             remember_settings(image, result, page, total)
     finally:
@@ -2302,9 +2404,11 @@ def relevant_settings(config):
         "corner-radius": (config.get_property("rounded-corners") and
                           not diamond),
         "border-fill": config.get_property("border-width") > 0,
+        "stamp-edge": config.get_property("border-width") > 0,
         "border-color": (config.get_property("border-width") > 0 and
                          config.get_property("border-fill") == "colour"),
         "shadow-color": config.get_property("shadow"),
+        "shadow-separate": config.get_property("shadow"),
         "shadow-opacity": config.get_property("shadow"),
         "shadow-angle": config.get_property("shadow"),
         "shadow-distance": config.get_property("shadow"),
@@ -2313,7 +2417,9 @@ def relevant_settings(config):
 
 
 ROWS_STYLE = {
-    "border-fill": ("Border", [("colour", "Colour"),
+    "tilt-mode": ("Tilt", [("off", "Off"), ("same", "Same angle"),
+                           ("random", "Random angle")]),
+    "border-fill": ("Border fill", [("colour", "Colour"),
                                ("gradient", "Gradient"),
                                ("blur", "Blurred photo")]),
 }
@@ -2385,7 +2491,7 @@ def settings_dialog(procedure, config):
                  "balance", "centre-contrast", "spacing", "margin",
                  "frame-opening", "favourite-size", "tilt-angle",
                  "tilt-random", "corner-radius", "border-width",
-                 "shadow-opacity", "shadow-angle", "shadow-distance",
+                 "stamp-edge", "shadow-opacity", "shadow-angle", "shadow-distance",
                  "shadow-softness", "photos-per-page", "page-count",
                  "scatter-overlap", "scatter-rotation", "path-spread",
                  "diamond-size", "diamond-big", "diamond-angle"):
@@ -2404,9 +2510,10 @@ def settings_dialog(procedure, config):
             "balance", "interpolation", "include-hidden"]),
         ("style", "Photo style", [
             "tilt-mode", "tilt-angle", "tilt-random", "rounded-corners",
-            "corner-radius", "border-width", "border-fill", "shadow",
+            "corner-radius", "border-width", "stamp-edge", "border-fill",
+            "shadow",
             "shadow-color", "shadow-opacity", "shadow-angle", "shadow-distance",
-            "shadow-softness"]),
+            "shadow-softness", "shadow-separate"]),
         ("shapes", "Shapes and overlap", [
             "shape-source", "fill-style", "shape-edge", "use-all", "path-order",
             "path-follow", "path-rows", "path-spread", "scatter-overlap",
@@ -2504,6 +2611,12 @@ def settings_dialog(procedure, config):
                 name, GObject.TYPE_NONE)
             if widget:
                 widget.set_sensitive(useful)
+        tilt_now = config.get_property("tilt-mode")     # one slider at a time
+        for name, shown in (("tilt-angle", tilt_now != "random"),
+                            ("tilt-random", tilt_now == "random")):
+            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            if widget:
+                widget.set_visible(shown)
 
     preset_changed()
     grey_out()
@@ -2516,7 +2629,7 @@ def settings_dialog(procedure, config):
                  for n in ("arrangement", "sizing-mode", "tilt-mode",
                            "shape-source", "fill-style",
                            "rounded-corners", "shadow", "pages-mode",
-                           "border-width", "border-fill")]
+                           "border-width", "border-fill", "stamp-edge")]
     accepted = dialog.run()
     if notebook is not None:
         LAST_TAB[0] = notebook.get_current_page()
@@ -3972,8 +4085,10 @@ class CollageMontage(Gimp.PlugIn):
         choice("page-order", "Photos on the pages", [
             ("layers", "In layer order"),
             ("mixed", "Mixed: pages look alike")], "layers")
-        boolean("flatten", "Flatten when done (one layer)", False,
-                "Always on when there are several pages, to save memory")
+        boolean("flatten", "Flatten when done (photos on one layer)", False,
+                "The background colour always stays on its own layer, so you "
+                "can change it afterwards. Always on when there are several "
+                "pages, to save memory")
         integer("canvas-width", "Canvas width (px)", 100, MAX_SIDE, 4961)
         integer("canvas-height", "Canvas height (px)", 100, MAX_SIDE, 7016)
         choice("sizing-mode", "Photos sizing mode", [
@@ -4051,9 +4166,11 @@ class CollageMontage(Gimp.PlugIn):
                 "looser try shrinks the photos and lets some stick out of "
                 "the outline a little, so every photo is used. Tick Cut to "
                 "shape to trim the parts that stick out.")
-        boolean("scatter-flatten", "Flatten when done (one layer)", True,
+        boolean("scatter-flatten", "Flatten when done (photos on one layer)",
+                True,
                 "Untick to keep every photo on its own layer, so you can "
-                "fine tune them. Several pages are always flattened.")
+                "fine tune them. The background colour always stays on its "
+                "own layer. Several pages are always flattened.")
         integer("spacing", "Space between photos (px)", 0, 500, 10)
         integer("margin", "Outer margin (px)", 0, 500, 20)
         integer("favourite-size", "Favourite size (%)", 100, 300, 150,
@@ -4103,6 +4220,10 @@ class CollageMontage(Gimp.PlugIn):
                 12, "50 makes circles from square photos")
         integer("border-width", "Border width (px)", 0, 100, 0,
                 "0 means no border")
+        integer("stamp-edge", "Stamp edge (0 = off)", 0, 100, 0,
+                "Perforated edge like a postage stamp. Low: big holes, few "
+                "of them. High: small holes, many of them. The size follows "
+                "the border width")
         choice("border-fill", "Border", [
             ("colour", "Colour"), ("gradient", "Active gradient"),
             ("blur", "Blurred copy of the photo")], "colour")
@@ -4112,6 +4233,9 @@ class CollageMontage(Gimp.PlugIn):
                 "Gives each photo a soft shadow. Slower with many photos.")
         proc.add_color_argument("shadow-color", "Shadow colour", "", True,
                                 Gegl.Color.new("black"), rw)
+        boolean("shadow-separate", "Keep each shadow on its own layer", False,
+                "Off: the shadow is merged into its photo, one layer per "
+                "photo. On: every shadow is a separate layer under its photo")
         integer("shadow-opacity", "Shadow opacity (%)", 0, 100, 60)
         integer("shadow-angle", "Shadow direction (degrees)", 0, 360, 315,
                 "0 is right, 90 is up, 315 is down and right")
