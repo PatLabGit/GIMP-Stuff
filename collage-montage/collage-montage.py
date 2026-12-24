@@ -1681,6 +1681,7 @@ def read_style(config):
     return {
         "border_color": config.get_property("border-color"),
         "border_fill": config.get_property("border-fill"),
+        "gradient_shape": config.get_property("gradient-shape"),
         "stamp": config.get_property("stamp-edge"),
         "diamond_crop": config.get_property("diamond-crop"),
         "rounded": config.get_property("rounded-corners"),
@@ -1710,13 +1711,40 @@ def has_cutout(layer):
         return False
 
 
+GRADIENT_SHAPES = {
+    "linear": "LINEAR", "bilinear": "BILINEAR", "radial": "RADIAL",
+    "square": "SQUARE", "conical-sym": "CONICAL_SYMMETRIC",
+    "conical-asym": "CONICAL_ASYMMETRIC",
+    "burst-angular": "SHAPEBURST_ANGULAR",
+    "burst-spherical": "SHAPEBURST_SPHERICAL",
+    "burst-dimpled": "SHAPEBURST_DIMPLED",
+    "spiral-cw": "SPIRAL_CLOCKWISE", "spiral-ccw": "SPIRAL_ANTICLOCKWISE",
+}
+GRADIENT_LABELS = [
+    ("linear", "Linear"), ("bilinear", "Bi-linear"), ("radial", "Radial"),
+    ("square", "Square"), ("conical-sym", "Conical (symmetric)"),
+    ("conical-asym", "Conical (asymmetric)"),
+    ("burst-angular", "Shaped burst (angular)"),
+    ("burst-spherical", "Shaped burst (spherical)"),
+    ("burst-dimpled", "Shaped burst (dimpled)"),
+    ("spiral-cw", "Spiral (clockwise)"),
+    ("spiral-ccw", "Spiral (anticlockwise)"),
+]
+
+
 def fill_frame(frame, style, width, height):
     """Fill a border layer (or the selection in it) with colour or gradient."""
     if style["border_fill"] == "gradient":
         try:
-            frame.edit_gradient_fill(Gimp.GradientType.LINEAR, 0.0, False, 1,
-                                     0.0, True, 0.0, 0.0, float(width),
-                                     float(height))
+            name = GRADIENT_SHAPES.get(style.get("gradient_shape"),
+                                       "LINEAR")
+            kind = getattr(Gimp.GradientType, name, Gimp.GradientType.LINEAR)
+            if name in ("LINEAR", "BILINEAR"):   # diagonal, top left to
+                x1, y1 = 0.0, 0.0                # bottom right
+            else:                                # from the middle outwards
+                x1, y1 = width / 2.0, height / 2.0
+            frame.edit_gradient_fill(kind, 0.0, False, 1, 0.0, True, x1, y1,
+                                     float(width), float(height))
             return
         except Exception:
             pass                         # the plain colour is the fallback
@@ -2407,6 +2435,7 @@ def relevant_settings(config):
         "stamp-edge": config.get_property("border-width") > 0,
         "border-color": (config.get_property("border-width") > 0 and
                          config.get_property("border-fill") == "colour"),
+        "gradient-shape": config.get_property("border-width") > 0,
         "shadow-color": config.get_property("shadow"),
         "shadow-separate": config.get_property("shadow"),
         "shadow-opacity": config.get_property("shadow"),
@@ -2540,6 +2569,17 @@ def settings_dialog(procedure, config):
                 custom["border-fill"].reorder_child(colour, 2)   # next to
                 colour.show()                                    # "Colour"
                 custom["border-color"] = colour
+                combo = Gtk.ComboBoxText()
+                for nick, text in GRADIENT_LABELS:
+                    combo.append(nick, text)
+                combo.set_active_id(config.get_property("gradient-shape"))
+                combo.connect("changed", lambda c: c.get_active_id() and
+                              config.set_property("gradient-shape",
+                                                  c.get_active_id()))
+                combo.set_no_show_all(True)
+                custom["border-fill"].pack_start(combo, False, False, 0)
+                custom["border-fill"].reorder_child(combo, 2)
+                custom["gradient-shape"] = combo
             except Exception:
                 pass
         else:
@@ -2611,6 +2651,12 @@ def settings_dialog(procedure, config):
                 name, GObject.TYPE_NONE)
             if widget:
                 widget.set_sensitive(useful)
+        gradient_now = config.get_property("border-fill") == "gradient"
+        for name, shown in (("border-color", not gradient_now),
+                            ("gradient-shape", gradient_now)):
+            widget = custom.get(name)           # same spot, one at a time
+            if widget is not None:
+                widget.set_visible(shown)
         tilt_now = config.get_property("tilt-mode")     # one slider at a time
         for name, shown in (("tilt-angle", tilt_now != "random"),
                             ("tilt-random", tilt_now == "random")):
@@ -4227,6 +4273,9 @@ class CollageMontage(Gimp.PlugIn):
         choice("border-fill", "Border", [
             ("colour", "Colour"), ("gradient", "Active gradient"),
             ("blur", "Blurred copy of the photo")], "colour")
+        choice("gradient-shape", "Gradient shape", GRADIENT_LABELS, "linear",
+               "Shape of the gradient used for the border. The colours come "
+               "from GIMP's active gradient")
         proc.add_color_argument("border-color", "Border colour", "", True,
                                 Gegl.Color.new("white"), rw)
         boolean("shadow", "Shadow", False,
