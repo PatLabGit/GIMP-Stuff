@@ -365,6 +365,7 @@ def spinning_coin(procedure, run_mode, image, drawables, config, run_data):
 
     # Work on a copy: the user's image is never touched.
     work = image.duplicate()
+    Gimp.Selection.none(work)   # ignore any active selection
     work.undo_disable()
     source_layers = list(work.get_layers())  # top-most first
     top, bot, edge = source_layers[0], source_layers[1], source_layers[2]
