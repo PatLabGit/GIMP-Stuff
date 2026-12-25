@@ -14,7 +14,8 @@ It adds three menu entries, grouped in **Filters > Combine > Collage Montage & S
 1. In GIMP: **Edit > Preferences > Folders > Plug-ins**. Note your personal folder.
 2. Inside it, create a folder named like the file (without `.py`), and put the file in it. Example: `collage-montage/collage-montage.py`.
 3. Linux / macOS only: make the file executable (`chmod +x collage-montage.py`).
-4. Restart GIMP.
+4. Optional, for another language: copy the `locales` folder into the same folder, next to the file (see section 13).
+5. Restart GIMP.
 
 ## 2. Use (30 seconds)
 
@@ -214,3 +215,33 @@ Open **Windows > Dockable Dialogs > Error Console** and send the exact message, 
 If a shaped photo is bigger than the canvas (a big photo with *Whole photo inside the shape* makes a bigger shape), the canvas grows by itself to hold it, like **Image > Fit Canvas to Layers**. GIMP can only cut inside the canvas.
 
 The edges of the built-in shapes are drawn at each photo's own size, so they stay crisp and smooth.
+
+## 13. Languages and translations
+
+The plug-in speaks the language of GIMP. It follows **Edit > Preferences > Interface > Language** (or your system language) and uses it for menus, dialogs, hints, previews and messages. If there is no translation for your language, or a text has not been translated yet, you simply see the English text. Restart GIMP after changing its language.
+
+**Installing a language.** The translations are small text files in a folder called `locales`, next to the plug-in file:
+
+```
+collage-montage/
+    collage-montage.py
+    locales/
+        fr.json        (French)
+        en.json        (English, the template)
+```
+
+French (`fr.json`) is included. Keep the `locales` folder next to `collage-montage.py`, or the plug-in stays in English.
+
+**Translating into your own language.**
+1. Copy `en.json` and name the copy with your language code: `de.json`, `es.json`, `pt_BR.json`... (the two letters of the language, plus the country if the language differs by country, as in `pt_BR`).
+2. Open it in a text editor or in Poedit. Each line is `"English text": "your translation"`. Change only the part on the right.
+3. Change `_language_name` to the name of your language, written in that language.
+4. Restart GIMP.
+
+Rules for translators:
+- Keep the placeholders such as `%d`, `%s`, `%.0f` and `%%` exactly as they are, and in the same order. If a translation changes them, the plug-in ignores it and shows the English text, so that a message can never break.
+- Keep `\n` (a new line) where it is, and the `_` before a letter (`_Preview`), which makes that letter a keyboard shortcut. Pick a letter that is not used by another button of the same window.
+- Texts that mention another text of the dialog ("tick *Use all photos*") must use the same words as your translation of that other text.
+- A line left empty, or equal to the English, is shown in English.
+- Save the file as UTF-8.
+- Long translations make the window wider. If a label does not fit on a small screen, use a shorter wording.

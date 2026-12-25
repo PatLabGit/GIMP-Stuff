@@ -33,7 +33,10 @@ Three tools, in Filters > Combine > Collage Montage & Shape:
   Shape Photos...     gives every photo its own shape.
 """
 
+import json
+import locale
 import math
+import os
 import random
 import re
 import sys
@@ -58,6 +61,70 @@ PAPER_MM = {"a0": (841, 1189), "a1": (594, 841), "a2": (420, 594),
 SCREEN_PX = {"square": (1080, 1080), "fullhd": (1080, 1920),
              "uhd": (2160, 3840)}
 MAX_SIDE = 60000
+
+
+# ---------------------------------------------------------------------------
+# Translations
+# The texts live in locales/<language>.json next to this file, for example
+# locales/fr.json.  The key is the English text, the value is the
+# translation.  GIMP's own interface language is used; when there is no file
+# for it, or a text is missing, the English text is shown.
+# ---------------------------------------------------------------------------
+
+def language_codes():
+    """Codes to try, best first, from GIMP's language: ['fr_FR', 'fr']."""
+    found = []
+    for variable in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        found += os.environ.get(variable, "").split(":")
+    try:
+        found.append(locale.getlocale()[0] or "")
+    except Exception:
+        pass
+    codes = []
+    for part in found:
+        part = part.split(".")[0].split("@")[0].strip().replace("-", "_")
+        if not part or part in ("C", "POSIX"):
+            continue
+        if part.split("_")[0].lower() == "en":
+            break                                   # English is wanted
+        for code in (part, part.split("_")[0]):
+            if code not in codes:
+                codes.append(code)
+    return codes
+
+
+def load_translations():
+    """The translations of the first language that has a file, or {}."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "locales")
+    for code in language_codes():
+        for name in (code, code.lower()):
+            try:
+                with open(os.path.join(folder, name + ".json"),
+                          encoding="utf-8") as handle:
+                    data = json.load(handle)
+            except (OSError, ValueError):
+                continue
+            return {key: value for key, value in data.items()
+                    if isinstance(value, str) and value.strip() and
+                    key != "_language_name"}
+    return {}
+
+
+TEXTS = load_translations()
+PLACEHOLDERS = re.compile(r"%[-+#0]*\d*(?:\.\d+)?[sdfi%]")
+
+
+def _(text):
+    """The translation of an English text (itself when there is none).
+
+    A translation that changes the %d / %s placeholders is ignored, because
+    it would break the message."""
+    got = TEXTS.get(text)
+    if got is None or (PLACEHOLDERS.findall(got) !=
+                       PLACEHOLDERS.findall(text)):
+        return text
+    return got
 
 
 # ---------------------------------------------------------------------------
@@ -321,11 +388,11 @@ def mosaic(photos, opt, progress=None):
     width, height = opt["width"], opt["height"]
     inner_w, inner_h = width - 2 * margin, height - 2 * margin
     if inner_w < 2 or inner_h < 2:
-        raise LayoutError("The outer margin is larger than the canvas.")
+        raise LayoutError(_("The outer margin is larger than the canvas."))
     ratio = inner_w / float(inner_h)
     opening = opt["hole"] / 100.0
     if arrangement == "frame" and len(photos) < 4:
-        raise LayoutError("Frame needs at least 4 photos.")
+        raise LayoutError(_("Frame needs at least 4 photos."))
     auto_canvas = opt["mode"] == "auto-canvas"
     if auto_canvas:
         k = opt["resize"] / 100.0
@@ -397,8 +464,8 @@ def mosaic(photos, opt, progress=None):
             progress(trial / float(trials))
     if best is None:
         raise LayoutError(
-            "No layout fits: some photos would get no room at all. Reduce "
-            "the spacing or margin, or enlarge the canvas.")
+            _("No layout fits: some photos would get no room at all. Reduce "
+              "the spacing or margin, or enlarge the canvas."))
 
     leaves, w, h = best
     if auto_canvas:
@@ -521,8 +588,8 @@ def grid(photos, opt):
             best, best_cost = (placed, cols, rows, cw, ch), cost
     if best is None:
         raise LayoutError(
-            "The grid does not fit. Reduce the spacing or margin, or enlarge "
-            "the canvas.")
+            _("The grid does not fit. Reduce the spacing or margin, or enlarge "
+              "the canvas."))
 
     placed, cols, rows, cw, ch = best
     total_w = cols * cw + (cols - 1) * spacing
@@ -574,8 +641,8 @@ def split_pages(photos, opt):
     count = max(1, min(count, total))
     if count > MAX_PAGES:
         raise LayoutError(
-            "That would make %d pages, and %d is the maximum. Put more "
-            "photos on each page." % (count, MAX_PAGES))
+            _("That would make %d pages, and %d is the maximum. Put more "
+              "photos on each page.") % (count, MAX_PAGES))
     if count == 1:
         return [photos]
     pages = [[] for _ in range(count)]
@@ -677,8 +744,8 @@ def shape_from_alpha(data, gw, gh, cell, ox, oy):
         rows.append([(m.start(), m.end())
                      for m in re.finditer(b"\xff+", line)])
     if not any(rows):
-        raise LayoutError("The shape is empty: there is nothing selected, "
-                          "or the layer is fully transparent.")
+        raise LayoutError(_("The shape is empty: there is nothing selected, "
+                          "or the layer is fully transparent."))
     blocks, start = [], 0
     for y in range(1, gh + 1):                 # equal rows form one block
         if y == gh or rows[y] != rows[start]:
@@ -783,7 +850,7 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
             return abs(hk - H) if low * H <= hk <= band else 1e18
 
         now = cost(chosen)
-        for _ in range(8):                   # swap, add or drop one photo
+        for _i in range(8):                   # swap, add or drop one photo
             best_items, best_cost = None, now
             others = [j for j in range(reach) if j not in chosen]
             moves = [chosen + [j] for j in others]
@@ -864,7 +931,7 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
                     a *= 0.85 if relax[0] else 0.94
             if found is None:
                 continue
-            for _ in range(4):                   # try a little bigger again
+            for _i in range(4):                   # try a little bigger again
                 mid = math.sqrt(a * last_fail)
                 if last_fail <= a * 1.003:
                     break
@@ -880,17 +947,17 @@ def shape_layout(photos, opt, shape, width, height, progress=None):
         if best is not None:
             break
     if best is None:
-        raise LayoutError("The shape is too small for this many photos. Use "
+        raise LayoutError(_("The shape is too small for this many photos. Use "
                           "a bigger canvas, fewer photos or a bigger shape, or "
-                          "tick 'Use all photos' on the Shapes tab.")
+                            "tick 'Use all photos' on the Shapes tab."))
     for p, x, y, w, h in best:
         p.x, p.y = int(round(x)), int(round(y))
         p.w, p.h = max(1, int(round(w))), max(1, int(round(h)))
         p.crop = None
     return {"cs": cs, "ox": ox, "oy": oy, "cut": cut, "forced": forced,
             "blocks": [
-        (ox + ra * cs, oy + a * cs, (rb - ra) * cs, (b - a) * cs)
-        for a, b, runs in shape["blocks"] for ra, rb in runs], "grid": shape}
+                (ox + ra * cs, oy + a * cs, (rb - ra) * cs, (b - a) * cs)
+                for a, b, runs in shape["blocks"] for ra, rb in runs], "grid": shape}
 
 
 def along_path(photos, opt, points, width, height):
@@ -925,7 +992,7 @@ def along_path(photos, opt, points, width, height):
     cap = 0.5 * min(width, height)
     biggest = max(ratio.values())
     size, pitch_k = 0.0, 1.0 - 0.5 * (1.0 - keep)
-    for _ in range(10):                      # photos stick out of the path
+    for _i in range(10):                      # photos stick out of the path
         half = (0.55 * math.hypot(biggest * size, size) + spread * size +
                 (rows - 1) / 2.0 * (size * pitch_k + spacing))
         room_w = max(width * 0.1, width - 2 * (opt["margin"] + half))
@@ -939,9 +1006,9 @@ def along_path(photos, opt, points, width, height):
         size = min([cap] + [(total - spacing * (len(line) - 1)) / d
                             for line, d in zip(lines, depths)])
         if size < 4:
-            raise LayoutError("The path is too short for this many photos. "
+            raise LayoutError(_("The path is too short for this many photos. "
                               "Use a longer path, a bigger canvas, fewer "
-                              "photos or fewer rows.")
+                                "photos or fewer rows."))
     ox = width / 2.0 - (min(xs) + bw / 2.0) * scale
     oy = height / 2.0 - (min(ys) + bh / 2.0) * scale
 
@@ -1126,8 +1193,8 @@ def diamonds(photos, opt):
         cells = diamond_cells(size, angle, width, height, whole)
         if len(cells) < count:
             raise LayoutError(
-                "That many diamonds do not fit: %d cells for %d photos. Use "
-                "a bigger 'Diamonds across' number, or Auto." %
+                _("That many diamonds do not fit: %d cells for %d photos. Use "
+                  "a bigger 'Diamonds across' number, or Auto.") %
                 (len(cells), count))
     else:
         wanted = count + int(count * opt.get("diamond_big", 15) / 100.0)
@@ -1136,10 +1203,10 @@ def diamonds(photos, opt):
         while len(diamond_cells(low, angle, width, height, whole)) < wanted:
             low *= 0.7
             if low < 4:
-                raise LayoutError("Too many photos for this canvas.")
+                raise LayoutError(_("Too many photos for this canvas."))
         while len(diamond_cells(high, angle, width, height, whole)) >= wanted:
             high *= 1.5
-        for _ in range(25):
+        for _i in range(25):
             mid = (low + high) / 2.0
             if len(diamond_cells(mid, angle, width, height, whole)) >= wanted:
                 low = mid
@@ -1184,8 +1251,8 @@ def diamonds(photos, opt):
             break
         blocks = None
     if blocks is None:
-        raise LayoutError("The diamonds could not be joined up to match "
-                          "the number of photos. Try fewer big diamonds.")
+        raise LayoutError(_("The diamonds could not be joined up to match "
+                          "the number of photos. Try fewer big diamonds."))
 
     ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     vx, vy = -uy, ux
@@ -1194,7 +1261,8 @@ def diamonds(photos, opt):
     pieces = []
     for i0, j0, i1, j1 in blocks:
         ci, cj = (i0 + i1) / 2.0, (j0 + j1) / 2.0
-        cx, cy = mx + size * (ci * ux + cj * vx), my + size * (ci * uy + cj * vy)
+        cx, cy = mx + size * (ci * ux + cj * vx), my + \
+            size * (ci * uy + cj * vy)
         hu = (i1 - i0 + 1) * size / 2.0 - gap / 2.0
         hv = (j1 - j0 + 1) * size / 2.0 - gap / 2.0
         share = sum(cells[(i, j)] for i in range(i0, i1 + 1)
@@ -1235,7 +1303,7 @@ def diamonds(photos, opt):
 def solve(photos, opt, progress=None):
     """Compute the layout. Returns a dictionary describing the result."""
     if not photos:
-        raise LayoutError("There are no photo layers to arrange.")
+        raise LayoutError(_("There are no photo layers to arrange."))
     relaxed = False
     scatter = uses_scatter(opt)
     shape = opt.get("shape")
@@ -1327,14 +1395,14 @@ def census_note(image, used, shape_used=False):
     every = len(collect_layers(image.get_layers(), True))
     used = len(used)
     if used == every:
-        return "Photos used: all %d layers" % every
+        return _("Photos used: all %d layers") % every
     extra = []
     if shape_used:
-        extra.append("1 used as the shape")
+        extra.append(_("1 used as the shape"))
     rest = every - used - (1 if shape_used else 0)
     if rest > 0:
-        extra.append("%d hidden" % rest)
-    return "Photos used: %d of %d layers%s" % (
+        extra.append(_("%d hidden") % rest)
+    return _("Photos used: %d of %d layers%s") % (
         used, every, " (%s)" % ", ".join(extra) if extra else "")
 
 
@@ -1438,12 +1506,13 @@ def _grey_cells(buffer, x, y, w, h, fmt):
     except TypeError:
         data = bytes(buffer.get(rect, 1.0, None, Gegl.AbyssPolicy.NONE))
     if len(data) % (w * h):
-        raise LayoutError("The shape could not be read. Try a smaller image.")
+        raise LayoutError(
+            _("The shape could not be read. Try a smaller image."))
     bpp = len(data) // (w * h)
     index = 3 if (bpp == 4 and fmt == "A u8") else 0
     if bpp not in (1, 4):
-        raise LayoutError("The shape could not be read (unusual image "
-                          "format). Convert the image to 8 bit and try again.")
+        raise LayoutError(_("The shape could not be read (unusual image "
+                          "format). Convert the image to 8 bit and try again."))
     step = max(1, int(math.ceil(max(w, h) / float(SHAPE_GRID))))
     out = bytearray()
     gw = len(range(0, w, step))
@@ -1457,17 +1526,18 @@ def shape_layer_of(image):
     """The top layer of the stack, which holds the shape."""
     layers = image.get_layers()
     if not layers:
-        raise LayoutError("The image has no layers.")
+        raise LayoutError(_("The image has no layers."))
     return layers[0]
 
 
 def _selection_cells(image):
     """The current selection as grey cells, through a temporary layer."""
-    result = Gimp.Selection.bounds(image)      # (ok, non_empty, x1, y1, x2, y2)
+    result = Gimp.Selection.bounds(
+        image)      # (ok, non_empty, x1, y1, x2, y2)
     x1, y1, x2, y2 = (int(v) for v in tuple(result)[-4:])
     w, h = x2 - x1, y2 - y1
     if w < 1 or h < 1:
-        raise LayoutError("The selection is empty.")
+        raise LayoutError(_("The selection is empty."))
     temp = Gimp.Layer.new(image, "shape temp", w, h,
                           Gimp.ImageType.RGBA_IMAGE, 100.0,
                           Gimp.LayerMode.NORMAL)
@@ -1488,22 +1558,22 @@ def read_shape(image, source):
     """The shape as a grid of cells, from the selection, a path or a layer."""
     if source == "selection":
         if Gimp.Selection.is_empty(image):
-            raise LayoutError("Fill a shape: there is no selection. Make a "
-                              "selection first, or choose another source.")
+            raise LayoutError(_("Fill a shape: there is no selection. Make a "
+                              "selection first, or choose another source."))
         return _selection_cells(image)
     if source == "path":
         paths = image.get_selected_paths() or []
         if not paths:
             paths = [p for p in image.get_paths() if p.get_visible()]
         if not paths:
-            raise LayoutError("Fill a shape: no path found. Draw a path or "
-                              "choose another source.")
+            raise LayoutError(_("Fill a shape: no path found. Draw a path or "
+                              "choose another source."))
         keep = None if Gimp.Selection.is_empty(image) else \
             Gimp.Selection.save(image)
         try:
             image.select_item(Gimp.ChannelOps.REPLACE, paths[0])
             if Gimp.Selection.is_empty(image):
-                raise LayoutError("The path has no inside to fill.")
+                raise LayoutError(_("The path has no inside to fill."))
             return _selection_cells(image)
         finally:
             if keep is None:
@@ -1514,17 +1584,17 @@ def read_shape(image, source):
     layer = shape_layer_of(image)
     if layer.is_group() or not layer.has_alpha():
         raise LayoutError(
-            "The top layer must be the shape: a normal layer with "
-            "transparency. Put it last in the stack (at the top), or choose "
-            "another source.")
+            _("The top layer must be the shape: a normal layer with "
+              "transparency. Put it last in the stack (at the top), or choose "
+              "another source."))
     ok, lx, ly = layer.get_offsets()
     data, gw, gh, cell = _grey_cells(layer.get_buffer(), 0, 0,
                                      layer.get_width(), layer.get_height(),
                                      "A u8")
     if min(data) > 250:
         raise LayoutError(
-            "The top layer is fully opaque, so it has no shape. The shape "
-            "needs transparent areas: the photos fill the opaque part.")
+            _("The top layer is fully opaque, so it has no shape. The shape "
+              "needs transparent areas: the photos fill the opaque part."))
     return shape_from_alpha(data, gw, gh, cell, lx, ly)
 
 
@@ -1534,8 +1604,8 @@ def read_path(image):
     if not paths:
         paths = [p for p in image.get_paths() if p.get_visible()]
     if not paths:
-        raise LayoutError("Photos along a path: no path found. Draw a path "
-                          "(first point = where the photos start).")
+        raise LayoutError(_("Photos along a path: no path found. Draw a path "
+                          "(first point = where the photos start)."))
     path = paths[0]
     strokes = path.get_strokes()
     if isinstance(strokes, tuple) and strokes and \
@@ -1557,8 +1627,8 @@ def read_path(image):
         if len(points) > len(best):
             best = points
     if len(best) < 2:
-        raise LayoutError("The path is too short: it needs at least two "
-                          "points.")
+        raise LayoutError(_("The path is too short: it needs at least two "
+                          "points."))
     return best
 
 
@@ -1721,14 +1791,14 @@ GRADIENT_SHAPES = {
     "spiral-cw": "SPIRAL_CLOCKWISE", "spiral-ccw": "SPIRAL_ANTICLOCKWISE",
 }
 GRADIENT_LABELS = [
-    ("linear", "Linear"), ("bilinear", "Bi-linear"), ("radial", "Radial"),
-    ("square", "Square"), ("conical-sym", "Conical (symmetric)"),
-    ("conical-asym", "Conical (asymmetric)"),
-    ("burst-angular", "Shaped burst (angular)"),
-    ("burst-spherical", "Shaped burst (spherical)"),
-    ("burst-dimpled", "Shaped burst (dimpled)"),
-    ("spiral-cw", "Spiral (clockwise)"),
-    ("spiral-ccw", "Spiral (anticlockwise)"),
+    ("linear", _("Linear")), ("bilinear", _("Bi-linear")), ("radial", _("Radial")),
+    ("square", _("Square")), ("conical-sym", _("Conical (symmetric)")),
+    ("conical-asym", _("Conical (asymmetric)")),
+    ("burst-angular", _("Shaped burst (angular)")),
+    ("burst-spherical", _("Shaped burst (spherical)")),
+    ("burst-dimpled", _("Shaped burst (dimpled)")),
+    ("spiral-cw", _("Spiral (clockwise)")),
+    ("spiral-ccw", _("Spiral (anticlockwise)")),
 ]
 
 
@@ -1986,7 +2056,7 @@ def add_shadow(image, tile, style):
     it can be merged into the photo without making the photo see-through."""
     soft, distance = style["softness"], style["distance"]
     pad = int(distance + 3 * soft) + 2
-    _, x, y = tile.get_offsets()
+    _ok, x, y = tile.get_offsets()
     shadow = Gimp.Layer.new(image, "Shadow", tile.get_width() + 2 * pad,
                             tile.get_height() + 2 * pad,
                             Gimp.ImageType.RGBA_IMAGE, 100.0,
@@ -2172,31 +2242,31 @@ def describe(photos, result, dpi, page=None):
     w, h = result["width"], result["height"]
     mm = 25.4 / dpi
     memory = (w * h + sum(p.w * p.h for p in photos)) * 4 / 1024.0 ** 3
-    text = ("Page %d of %d\n" % page if page and page[1] > 1 else "") + (
-        "Seed number: %d\n"
-        "%d photos (%d favourites)\n"
-        "Canvas: %d x %d px = %.1f x %.1f cm at %d DPI\n"
-        "Photos resized to %.0f%% - %.0f%% of original\n"
-        "Canvas filled: %.0f%%\n"
-        "Shortest side of the smallest photo: %d px = %.1f mm\n"
-        "Pixel memory at 8 bits: at least %.1f GB" % (
+    text = (_("Page %d of %d\n") % page if page and page[1] > 1 else "") + (
+        _("Seed number: %d\n"
+          "%d photos (%d favourites)\n"
+          "Canvas: %d x %d px = %.1f x %.1f cm at %d DPI\n"
+          "Photos resized to %.0f%% - %.0f%% of original\n"
+          "Canvas filled: %.0f%%\n"
+          "Shortest side of the smallest photo: %d px = %.1f mm\n"
+          "Pixel memory at 8 bits: at least %.1f GB") % (
             result["seed"], len(photos), sum(p.favourite for p in photos),
             w, h,
             w * mm / 10, h * mm / 10, dpi, result["min_percent"],
             result["max_percent"], result["fill"], result["smallest"],
             result["smallest"] * mm, memory))
     if result["shadow"]:
-        text += "\nShadows are not drawn in this preview."
+        text += _("\nShadows are not drawn in this preview.")
     if result.get("shape") and result["shape"].get("forced"):
-        text += ("\nThe photos did not fit the shape, so the looser 'use "
+        text += (_("\nThe photos did not fit the shape, so the looser 'use "
                  "all photos' layout was used. Some photos may stick out of "
-                 "the outline.")
+                   "the outline."))
     if result["relaxed"]:
-        text += ("\nPhoto sizes were evened out to make this layout fit. Less "
-                 "spacing gives a truer result.")
+        text += (_("\nPhoto sizes were evened out to make this layout fit. Less "
+                 "spacing gives a truer result."))
     if (not result.get("shape") and result["arrangement"] == "rings"
             and len(photos) < RINGS_MINIMUM):
-        text += ("\nRings need about %d photos or more to be clearly visible."
+        text += (_("\nRings need about %d photos or more to be clearly visible.")
                  % RINGS_MINIMUM)
     return text
 
@@ -2211,17 +2281,17 @@ def confirm_huge(result, dpi):
         return True
     mm = 25.4 / dpi
     dialog = Gtk.MessageDialog(
-        message_type=Gtk.MessageType.WARNING, text="This image will be huge")
+        message_type=Gtk.MessageType.WARNING, text=_("This image will be huge"))
     dialog.format_secondary_text(
-        "The collage would be %d x %d px (%.0f megapixels), about "
-        "%.0f x %.0f cm at %d DPI, and needs at least %.0f GB of memory "
-        "for the pixels alone. GIMP may become very slow or run out of "
-        "memory.\n\nGo on, or go back and use a lower photo size, a "
-        "smaller canvas or Auto fit?"
+        _("The collage would be %d x %d px (%.0f megapixels), about "
+          "%.0f x %.0f cm at %d DPI, and needs at least %.0f GB of memory "
+          "for the pixels alone. GIMP may become very slow or run out of "
+          "memory.\n\nGo on, or go back and use a lower photo size, a "
+          "smaller canvas or Auto fit?")
         % (w, h, w * h / 1e6, w * mm / 10, h * mm / 10, dpi,
            w * h * 8 / 1024.0 ** 3))
-    dialog.add_button("_Back to settings", Gtk.ResponseType.CANCEL)
-    dialog.add_button("_Build anyway", Gtk.ResponseType.OK)
+    dialog.add_button(_("_Back to settings"), Gtk.ResponseType.CANCEL)
+    dialog.add_button(_("_Build anyway"), Gtk.ResponseType.OK)
     answer = dialog.run()
     dialog.destroy()
     return answer == Gtk.ResponseType.OK
@@ -2229,10 +2299,10 @@ def confirm_huge(result, dpi):
 
 def preview_dialog(pages, results, dpi, note=""):
     """Show the layout as rectangles. Returns 'build', 'back', 'shuffle'."""
-    dialog = Gtk.Dialog(title="Collage preview")
-    dialog.add_button("_Back to settings", 1)
-    dialog.add_button("_Reshuffle", 2)
-    dialog.add_button("B_uild collage", Gtk.ResponseType.OK)
+    dialog = Gtk.Dialog(title=_("Collage preview"))
+    dialog.add_button(_("_Back to settings"), 1)
+    dialog.add_button(_("_Reshuffle"), 2)
+    dialog.add_button(_("B_uild collage"), Gtk.ResponseType.OK)
     box = dialog.get_content_area()
     box.set_spacing(8)
 
@@ -2297,7 +2367,7 @@ def preview_dialog(pages, results, dpi, note=""):
             cr.set_line_width(2)
             for number, (px, py) in enumerate(route["line"]):
                 (cr.move_to if number == 0 else cr.line_to)(px * scale,
-                                                             py * scale)
+                                                            py * scale)
             cr.stroke()
         shape = result.get("shape")
         if shape:
@@ -2359,7 +2429,7 @@ def preview_dialog(pages, results, dpi, note=""):
     if len(pages) > 1:                      # page buttons
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row.set_halign(Gtk.Align.CENTER)
-        for text, step in (("_Previous page", -1), ("_Next page", 1)):
+        for text, step in ((_("_Previous page"), -1), (_("_Next page"), 1)):
             button = Gtk.Button.new_with_mnemonic(text)
             button.connect("clicked", lambda _b, step=step: show_page(
                 (current["page"] + step) % len(pages)))
@@ -2446,28 +2516,28 @@ def relevant_settings(config):
 
 
 ROWS_STYLE = {
-    "tilt-mode": ("Tilt", [("off", "Off"), ("same", "Same angle"),
-                           ("random", "Random angle")]),
-    "border-fill": ("Border fill", [("colour", "Colour"),
-                               ("gradient", "Gradient"),
-                               ("blur", "Blurred photo")]),
+    "tilt-mode": (_("Tilt"), [("off", _("Off")), ("same", _("Same angle")),
+                              ("random", _("Random angle"))]),
+    "border-fill": (_("Border fill"), [("colour", _("Colour")),
+                                       ("gradient", _("Gradient")),
+                                       ("blur", _("Blurred photo"))]),
 }
 ROWS_COLLAGE = {
-    "output": ("Output", [("new", "New image"),
-                          ("current", "Rearrange this image")]),
-    "orientation": ("Orientation", [("portrait", "Portrait"),
-                                    ("landscape", "Landscape")]),
-    "pages-mode": ("Split into pages", [("off", "No: one collage"),
-                                        ("per-page", "By photos per page"),
-                                        ("count", "By number of pages")]),
-    "page-order": ("Photos on the pages", [
-        ("layers", "In layer order"),
-        ("mixed", "Mixed: pages look alike")]),
+    "output": (_("Output"), [("new", _("New image")),
+                             ("current", _("Rearrange this image"))]),
+    "orientation": (_("Orientation"), [("portrait", _("Portrait")),
+                                       ("landscape", _("Landscape"))]),
+    "pages-mode": (_("Split into pages"), [("off", _("No: one collage")),
+                                           ("per-page", _("By photos per page")),
+                                           ("count", _("By number of pages"))]),
+    "page-order": (_("Photos on the pages"), [
+        ("layers", _("In layer order")),
+        ("mixed", _("Mixed: pages look alike"))]),
 }
 ROWS_SHEET = {
     "orientation": ROWS_COLLAGE["orientation"],
-    "pages-mode": ("Pages", [("auto", "Columns x rows per page"),
-                             ("count", "A number of pages")]),
+    "pages-mode": (_("Pages"), [("auto", _("Columns x rows per page")),
+                                ("count", _("A number of pages"))]),
 }
 
 
@@ -2513,8 +2583,9 @@ def fill_page(dialog, config, page_id, names, rows, custom, handlers):
 
 def settings_dialog(procedure, config):
     """Returns None (cancel), 'build' or 'preview'."""
-    dialog = GimpUi.ProcedureDialog.new(procedure, config, "Collage Montage")
-    dialog.set_ok_label("_Build collage")
+    dialog = GimpUi.ProcedureDialog.new(
+        procedure, config, _("Collage Montage"))
+    dialog.set_ok_label(_("_Build collage"))
     dialog.set_size_request(650, -1)            # wide enough for the labels
     for name in ("canvas-width", "canvas-height", "resize-percent",
                  "balance", "centre-contrast", "spacing", "margin",
@@ -2528,26 +2599,26 @@ def settings_dialog(procedure, config):
 
     # One tab per group, so the window stays short enough for any screen.
     tabs = (
-        ("canvas", "Canvas", [
+        ("canvas", _("Canvas"), [
             "output", "preset", "orientation", "dpi", "canvas-width",
             "canvas-height", "add-background", "background-color",
             "pages-mode", "photos-per-page", "page-count", "page-order",
             "flatten"]),
-        ("layout", "Photos & Layout", [
+        ("layout", _("Photos & Layout"), [
             "arrangement", "centre-contrast", "frame-opening", "grid-shape",
             "grid-fit", "spacing", "margin", "sizing-mode", "resize-percent",
             "balance", "interpolation", "include-hidden"]),
-        ("style", "Photo style", [
+        ("style", _("Photo style"), [
             "tilt-mode", "tilt-angle", "tilt-random", "rounded-corners",
             "corner-radius", "border-width", "stamp-edge", "border-fill",
             "shadow",
             "shadow-color", "shadow-opacity", "shadow-angle", "shadow-distance",
             "shadow-softness", "shadow-separate"]),
-        ("shapes", "Shapes and overlap", [
+        ("shapes", _("Shapes and overlap"), [
             "shape-source", "fill-style", "shape-edge", "use-all", "path-order",
             "path-follow", "path-rows", "path-spread", "scatter-overlap",
             "scatter-rotation", "scatter-outside", "scatter-flatten"]),
-        ("extras", "Favourites and variation", [
+        ("extras", _("Favourites and variation"), [
             "favourite-size", "favourite-position", "diamond-size",
             "diamond-big", "diamond-edges", "diamond-angle", "diamond-crop",
             "effort", "seed"]),
@@ -2586,9 +2657,9 @@ def settings_dialog(procedure, config):
             pages[tab] = dialog.fill_box(tab + "-page", names)
     shape_note = Gtk.Label()
     shape_note.set_markup(
-        "<b>A shape is selected</b> on the \u201cShapes and overlap\u201d "
-        "tab, so Arrangement cannot be used.\nTo choose an arrangement, set "
-        "\u201cFill a shape\u201d to \u201cNo shape\u201d.")
+        _("<b>A shape is selected</b> on the \u201cShapes and overlap\u201d "
+          "tab, so Arrangement cannot be used.\nTo choose an arrangement, set "
+          "\u201cFill a shape\u201d to \u201cNo shape\u201d."))
     shape_note.set_line_wrap(True)
     shape_note.set_xalign(0.0)
     shape_note.set_no_show_all(True)
@@ -2598,8 +2669,8 @@ def settings_dialog(procedure, config):
     except Exception:
         shape_note = None
     notebook = dialog.fill_notebook("tabs",
-                         [tab + "-title" for tab, _, _ in tabs],
-                         [tab + "-page" for tab, _, _ in tabs])
+                                    [tab + "-title" for tab, _, _ in tabs],
+                                    [tab + "-page" for tab, _, _ in tabs])
     dialog.fill(["tabs"])
     if notebook is not None:
         notebook.set_current_page(LAST_TAB[0])    # back to the last tab used
@@ -2619,7 +2690,7 @@ def settings_dialog(procedure, config):
         wants_preview[0] = True
         dialog.response(Gtk.ResponseType.OK)
 
-    button = Gtk.Button.new_with_mnemonic("_Preview")
+    button = Gtk.Button.new_with_mnemonic(_("_Preview"))
     button.connect("clicked", ask_preview)
     dialog.get_content_area().pack_start(button, False, False, 6)
     button.show()
@@ -2736,7 +2807,7 @@ def run(procedure, run_mode, image, drawables, config, data):
                         layer.get_width() if turn else layer.get_height(),
                         layer.get_color_tag() != Gimp.ColorTag.NONE, turn)
                   for layer in layers]
-        Gimp.progress_init("Collage: computing the layout")
+        Gimp.progress_init(_("Collage: computing the layout"))
         try:
             pages, results = solve_pages(photos, options,
                                          Gimp.progress_update)
@@ -2772,14 +2843,14 @@ def run(procedure, run_mode, image, drawables, config, data):
         break
 
     for number, (page, result) in enumerate(zip(pages, results), 1):
-        Gimp.progress_init("Collage: resizing and placing photos, page %d "
-                           "of %d" % (number, len(pages)))
+        Gimp.progress_init(_("Collage: resizing and placing photos, page %d "
+                           "of %d") % (number, len(pages)))
         build(image, page, result, config, number, len(pages))
     Gimp.progress_end()
     enlarged = max(r["max_percent"] for r in results)
     if interactive and enlarged > 100.5:
-        Gimp.message("Some photos were enlarged, up to %.0f%%, and may look "
-                     "soft. A smaller canvas avoids this." % enlarged)
+        Gimp.message(_("Some photos were enlarged, up to %.0f%%, and may look "
+                     "soft. A smaller canvas avoids this.") % enlarged)
     return finish(Gimp.PDBStatusType.SUCCESS)
 
 
@@ -2850,9 +2921,9 @@ def sheet_pages(count, opt):
                  for i in range(0, count, per)]
     if len(pages) > MAX_SHEET_PAGES:
         raise LayoutError(
-            "That would make %d pages, and %d is the maximum. Use more "
-            "columns or rows, or fewer photos." % (len(pages),
-                                                   MAX_SHEET_PAGES))
+            _("That would make %d pages, and %d is the maximum. Use more "
+              "columns or rows, or fewer photos.") % (len(pages),
+                                                      MAX_SHEET_PAGES))
     return pages, rows
 
 
@@ -2878,9 +2949,9 @@ def sheet_plan(sizes, opt):
     box_h = cell_h - caption_h
     frame = max(0, min(opt.get("border", 0), int(min(cell_w, box_h) / 4)))
     if cell_w < 8 or box_h < 8:
-        raise LayoutError("There is no room for that many columns and rows "
+        raise LayoutError(_("There is no room for that many columns and rows "
                           "on this page. Use fewer, a bigger page or less "
-                          "space and margin.")
+                            "space and margin."))
     plan_pages, biggest = [], 0.0
     for number, page in enumerate(pages, 1):
         cells = []
@@ -3006,7 +3077,7 @@ def build_sheet(source, layers, names, plan, page, config, opt, font):
                        color, width / 2.0, plan["title_y"],
                        width - 2 * opt["margin"])
         if opt["footer"]:
-            sheet_text(image, "Page %d of %d" % (page["number"], total), font,
+            sheet_text(image, _("Page %d of %d") % (page["number"], total), font,
                        plan["footer_px"], color, width / 2.0,
                        plan["footer_y"], width - 2 * opt["margin"])
         add_background(image, config.get_property("background-colour"))
@@ -3028,22 +3099,22 @@ def build_sheet(source, layers, names, plan, page, config, opt, font):
 
 
 def sheet_dialog(procedure, config):
-    dialog = GimpUi.ProcedureDialog.new(procedure, config, "Contact Sheet")
-    dialog.set_ok_label("_Make contact sheet")
+    dialog = GimpUi.ProcedureDialog.new(procedure, config, _("Contact Sheet"))
+    dialog.set_ok_label(_("_Make contact sheet"))
     dialog.set_size_request(560, -1)
     for name in ("canvas-width", "canvas-height", "columns", "rows",
                  "page-count", "spacing", "margin", "caption-size",
                  "title-size", "border-width"):
         dialog.get_scale_entry(name, 1.0)
     tabs = (
-        ("page", "Page", [
+        ("page", _("Page"), [
             "preset", "orientation", "dpi", "canvas-width", "canvas-height",
             "background-colour", "margin", "spacing"]),
-        ("photos", "Photos", [
+        ("photos", _("Photos"), [
             "columns", "rows", "pages-mode", "page-count", "one-per-page",
             "photo-order", "border-width", "border-colour", "interpolation",
             "include-hidden"]),
-        ("text", "Text", [
+        ("text", _("Text"), [
             "caption-name", "caption-extension", "caption-number",
             "caption-size", "font", "text-colour", "title", "title-size",
             "page-footer"]),
@@ -3065,7 +3136,7 @@ def sheet_dialog(procedure, config):
         wants_preview[0] = True
         dialog.response(Gtk.ResponseType.OK)
 
-    button = Gtk.Button.new_with_mnemonic("_Preview")
+    button = Gtk.Button.new_with_mnemonic(_("_Preview"))
     button.connect("clicked", ask_preview)
     dialog.get_content_area().pack_start(button, False, False, 6)
     button.show()
@@ -3145,9 +3216,9 @@ def sheet_preview(plan, opt, names, config, note=""):
     page_rgb = colour("background-colour", (1, 1, 1))
     text_rgb = colour("text-colour", (0, 0, 0))
     border_rgb = colour("border-colour", (0, 0, 0))
-    dialog = Gtk.Dialog(title="Contact sheet preview")
-    dialog.add_button("_Back to settings", 1)
-    dialog.add_button("_Make contact sheet", Gtk.ResponseType.OK)
+    dialog = Gtk.Dialog(title=_("Contact sheet preview"))
+    dialog.add_button(_("_Back to settings"), 1)
+    dialog.add_button(_("_Make contact sheet"), Gtk.ResponseType.OK)
     box = dialog.get_content_area()
     box.set_spacing(8)
     width, height = plan["width"], plan["height"]
@@ -3167,7 +3238,7 @@ def sheet_preview(plan, opt, names, config, note=""):
             keep = max(3, len(text) - 2)
             tail = keep // 3
             text = text[:keep - tail] + "\u2026" + (text[-tail:] if tail
-                                                     else "")
+                                                    else "")
         return text
 
     def centred(cr, text, size, centre, top, room):
@@ -3213,7 +3284,7 @@ def sheet_preview(plan, opt, names, config, note=""):
                     width * scale / 2.0, plan["title_y"] * scale,
                     (width - 2 * opt["margin"]) * scale)
         if opt["footer"]:
-            centred(cr, "Page %d of %d" % (page["number"], total),
+            centred(cr, _("Page %d of %d") % (page["number"], total),
                     plan["footer_px"] * scale, width * scale / 2.0,
                     plan["footer_y"] * scale,
                     (width - 2 * opt["margin"]) * scale)
@@ -3221,7 +3292,7 @@ def sheet_preview(plan, opt, names, config, note=""):
 
     def show_page(index):
         current["page"] = index
-        label.set_text("%d x %d px, %d columns x %d rows, page %d of %d" % (
+        label.set_text(_("%d x %d px, %d columns x %d rows, page %d of %d") % (
             width, height, opt["columns"], plan["rows"], index + 1, total)
             + ("\n" + note if note else ""))
         area.queue_draw()
@@ -3230,7 +3301,7 @@ def sheet_preview(plan, opt, names, config, note=""):
     if total > 1:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         row.set_halign(Gtk.Align.CENTER)
-        for text, step in (("_Previous page", -1), ("_Next page", 1)):
+        for text, step in ((_("_Previous page"), -1), (_("_Next page"), 1)):
             button = Gtk.Button.new_with_mnemonic(text)
             button.connect("clicked", lambda _b, step=step: show_page(
                 (current["page"] + step) % total))
@@ -3267,7 +3338,7 @@ def run_sheet(procedure, run_mode, image, drawables, config, data):
         opt = read_sheet_options(config)
         try:
             if not layers:
-                raise LayoutError("There are no photo layers to use.")
+                raise LayoutError(_("There are no photo layers to use."))
             names = {id(l): l.get_name() for l in layers}
             order = opt["order"]
             if order == "bottom":
@@ -3296,15 +3367,15 @@ def run_sheet(procedure, run_mode, image, drawables, config, data):
     ordered_names = [names[id(l)] for l in layers]
     font = config.get_property("font") or Gimp.context_get_font()
     for page in plan["pages"]:
-        Gimp.progress_init("Contact sheet: page %d of %d" % (
+        Gimp.progress_init(_("Contact sheet: page %d of %d") % (
             page["number"], len(plan["pages"])))
         build_sheet(image, layers, ordered_names, plan, page, config, opt,
                     font)
     Gimp.progress_end()
     if interactive and plan["max_percent"] > 100.5:
-        Gimp.message("Some photos were enlarged, up to %.0f%%, to fill their "
+        Gimp.message(_("Some photos were enlarged, up to %.0f%%, to fill their "
                      "boxes, and may look soft. Use fewer columns and rows "
-                     "to make the boxes smaller." % plan["max_percent"])
+                       "to make the boxes smaller.") % plan["max_percent"])
     return finish(Gimp.PDBStatusType.SUCCESS)
 
 
@@ -3316,12 +3387,12 @@ def make_sheet_procedure(plugin, name):
         Gimp.ProcedureSensitivityMask.DRAWABLE |
         Gimp.ProcedureSensitivityMask.DRAWABLES |
         Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
-    proc.set_menu_label("Contact _Sheet...")
+    proc.set_menu_label(_("Contact _Sheet..."))
     proc.add_menu_path(MENU_PATH)
     proc.set_documentation(
-        "Make contact sheets from all layers",
-        "Puts every layer, uncropped, into a grid of captioned boxes, page "
-        "after page, as new flattened images.", name)
+        _("Make contact sheets from all layers"),
+        _("Puts every layer, uncropped, into a grid of captioned boxes, page "
+          "after page, as new flattened images."), name)
     proc.set_attribution("Patrice Laborda (PixLab)",
                          "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
                          "https://github.com/PatLabGit/GIMP-Stuff", "2026")
@@ -3337,68 +3408,68 @@ def make_sheet_procedure(plugin, name):
     def boolean(prop, label, default, hint=""):
         proc.add_boolean_argument(prop, label, hint, default, rw)
 
-    choice("preset", "Page size", [
+    choice("preset", _("Page size"), [
         ("a0", "A0"), ("a1", "A1"), ("a2", "A2"), ("a3", "A3"),
         ("a4", "A4"), ("a5", "A5"), ("a6", "A6"),
-        ("letter", "US Letter (8.5 x 11 in)"),
-        ("legal", "US Legal (8.5 x 14 in)"),
-        ("tabloid", "US Tabloid (11 x 17 in)"),
-        ("executive", "US Executive (7.25 x 10.5 in)"),
-        ("hd", "Screen: HD 1280 x 720"),
-        ("fullhd", "Screen: Full HD 1920 x 1080"),
-        ("qhd", "Screen: QHD 2560 x 1440"),
-        ("uhd", "Screen: UHD 4K 3840 x 2160"),
-        ("uhd8k", "Screen: 8K 7680 x 4320"),
-        ("square", "Screen: square 1080"),
-        ("custom", "Custom (width and height below)")], "a4")
-    choice("orientation", "Orientation", [
-        ("portrait", "Portrait"), ("landscape", "Landscape")], "portrait")
+        ("letter", _("US Letter (8.5 x 11 in)")),
+        ("legal", _("US Legal (8.5 x 14 in)")),
+        ("tabloid", _("US Tabloid (11 x 17 in)")),
+        ("executive", _("US Executive (7.25 x 10.5 in)")),
+        ("hd", _("Screen: HD 1280 x 720")),
+        ("fullhd", _("Screen: Full HD 1920 x 1080")),
+        ("qhd", _("Screen: QHD 2560 x 1440")),
+        ("uhd", _("Screen: UHD 4K 3840 x 2160")),
+        ("uhd8k", _("Screen: 8K 7680 x 4320")),
+        ("square", _("Screen: square 1080")),
+        ("custom", _("Custom (width and height below)"))], "a4")
+    choice("orientation", _("Orientation"), [
+        ("portrait", _("Portrait")), ("landscape", _("Landscape"))], "portrait")
     integer("dpi", "DPI", 72, 1200, 300)
-    integer("canvas-width", "Page width (px)", 100, MAX_SIDE, 2480)
-    integer("canvas-height", "Page height (px)", 100, MAX_SIDE, 3508)
+    integer("canvas-width", _("Page width (px)"), 100, MAX_SIDE, 2480)
+    integer("canvas-height", _("Page height (px)"), 100, MAX_SIDE, 3508)
     Gegl.init(None)
-    proc.add_color_argument("background-colour", "Page colour", "", True,
+    proc.add_color_argument("background-colour", _("Page colour"), "", True,
                             Gegl.Color.new("white"), rw)
-    integer("margin", "Outer margin (px)", 0, 500, 100)
-    integer("spacing", "Space between boxes (px)", 0, 300, 20)
-    integer("columns", "Columns", 1, 30, 5)
-    integer("rows", "Rows", 1, 40, 6,
-            "With 'Number of pages' the rows are worked out for you")
-    choice("pages-mode", "Pages", [
-        ("auto", "As many as needed: columns x rows per page"),
-        ("count", "A number of pages: rows are adjusted")], "auto")
-    integer("page-count", "Number of pages", 1, MAX_SHEET_PAGES, 2)
-    boolean("one-per-page", "One photo per page, repeated to fill the grid",
-            False, "Every page shows one photo again and again")
-    choice("photo-order", "Photo order", [
-        ("layers", "Layer order, top layer first"),
-        ("bottom", "Layer order, bottom layer first"),
-        ("name-az", "By layer name, A to Z"),
-        ("name-za", "By layer name, Z to A")], "layers")
-    choice("interpolation", "Resize quality", [
-        ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
+    integer("margin", _("Outer margin (px)"), 0, 500, 100)
+    integer("spacing", _("Space between boxes (px)"), 0, 300, 20)
+    integer("columns", _("Columns"), 1, 30, 5)
+    integer("rows", _("Rows"), 1, 40, 6,
+            _("With 'Number of pages' the rows are worked out for you"))
+    choice("pages-mode", _("Pages"), [
+        ("auto", _("As many as needed: columns x rows per page")),
+        ("count", _("A number of pages: rows are adjusted"))], "auto")
+    integer("page-count", _("Number of pages"), 1, MAX_SHEET_PAGES, 2)
+    boolean("one-per-page", _("One photo per page, repeated to fill the grid"),
+            False, _("Every page shows one photo again and again"))
+    choice("photo-order", _("Photo order"), [
+        ("layers", _("Layer order, top layer first")),
+        ("bottom", _("Layer order, bottom layer first")),
+        ("name-az", _("By layer name, A to Z")),
+        ("name-za", _("By layer name, Z to A"))], "layers")
+    choice("interpolation", _("Resize quality"), [
+        ("none", _("None")), ("linear", _("Linear")), ("cubic", _("Cubic")),
         ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
-    integer("border-width", "Border around photos (px)", 0, 50, 0,
-            "0 means no border")
-    proc.add_color_argument("border-colour", "Border colour", "", True,
+    integer("border-width", _("Border around photos (px)"), 0, 50, 0,
+            _("0 means no border"))
+    proc.add_color_argument("border-colour", _("Border colour"), "", True,
                             Gegl.Color.new("black"), rw)
-    boolean("include-hidden", "Include hidden layers", False)
-    boolean("caption-name", "Caption: layer name (file name)", True)
-    boolean("caption-extension", "Show the extension (.jpg)", False)
-    boolean("caption-number", "Caption: number x / out of y", False)
-    integer("caption-size", "Caption size (% of box height)", 2, 20, 7)
+    boolean("include-hidden", _("Include hidden layers"), False)
+    boolean("caption-name", _("Caption: layer name (file name)"), True)
+    boolean("caption-extension", _("Show the extension (.jpg)"), False)
+    boolean("caption-number", _("Caption: number x / out of y"), False)
+    integer("caption-size", _("Caption size (% of box height)"), 2, 20, 7)
     default_font = None
     try:
         default_font = Gimp.Font.get_by_name("Sans-serif")
     except Exception:
         pass
-    proc.add_font_argument("font", "Font", "", True, default_font, True, rw)
-    proc.add_color_argument("text-colour", "Text colour", "", True,
+    proc.add_font_argument("font", _("Font"), "", True, default_font, True, rw)
+    proc.add_color_argument("text-colour", _("Text colour"), "", True,
                             Gegl.Color.new("black"), rw)
-    proc.add_string_argument("title", "Title (at the top of each page)", "",
+    proc.add_string_argument("title", _("Title (at the top of each page)"), "",
                              "", rw)
-    integer("title-size", "Title size (% of page height)", 1, 15, 4)
-    boolean("page-footer", "Footer: Page i of N", True)
+    integer("title-size", _("Title size (% of page height)"), 1, 15, 4)
+    boolean("page-footer", _("Footer: Page i of N"), True)
     return proc
 
 
@@ -3486,9 +3557,10 @@ def sp_outline(kind, points, rotation, roundness):
             shape.append((r * math.cos(t - math.pi / 2),
                           r * math.sin(t - math.pi / 2)))
     else:
-        raise LayoutError("Unknown shape: %s" % kind)
+        raise LayoutError(_("Unknown shape: %s") % kind)
     if rotation % 360:
-        c, s = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
+        c, s = math.cos(math.radians(rotation)), math.sin(
+            math.radians(rotation))
         shape = [(x * c - y * s, x * s + y * c) for x, y in shape]
     xs, ys = [p[0] for p in shape], [p[1] for p in shape]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -3755,7 +3827,7 @@ def sp_custom(source, image, kind):
         cells.append(line)
     got = _mask_layer_from_source(source, image, kind)
     if got is None:
-        raise LayoutError("The shape could not be read.")
+        raise LayoutError(_("The shape could not be read."))
     base, lx, ly = got
     sx, sy = grid["ox"] + x0 * cell, grid["oy"] + y0 * cell
     sw, sh = (x1 - x0) * cell, (y1 - y0) * cell
@@ -3798,7 +3870,7 @@ def run_shapes(procedure, run_mode, image, drawables, config, data):
         layers = [l for l in layers if l.get_id() != top]
     if not layers:
         return finish(Gimp.PDBStatusType.EXECUTION_ERROR,
-                      "There are no photo layers to shape.")
+                      _("There are no photo layers to shape."))
     in_place = spec["output"] == "current"
     side = spec["output"] == "side"
     Gimp.context_push()
@@ -3868,7 +3940,7 @@ def run_shapes(procedure, run_mode, image, drawables, config, data):
             if x0 < 0 or y0 < 0 or x1 > full_w or y1 > full_h:
                 target.resize(int(x1 - x0), int(y1 - y0), int(-x0), int(-y0))
                 spots = [(sx - x0, sy - y0) for sx, sy in spots]
-        Gimp.progress_init("Shape Photos")
+        Gimp.progress_init(_("Shape Photos"))
         for i, (layer, box, spot) in enumerate(zip(layers, boxes, spots)):
             if not in_place:
                 name, tag = layer.get_name(), layer.get_color_tag()
@@ -3901,8 +3973,8 @@ def run_shapes(procedure, run_mode, image, drawables, config, data):
     Gimp.progress_end()
     Gimp.displays_flush()
     if interactive and biggest > 1.01:
-        Gimp.message("Some photos were enlarged, up to %.0f%%, and may look "
-                     "soft. Choose a smaller tile size." % (biggest * 100))
+        Gimp.message(_("Some photos were enlarged, up to %.0f%%, and may look "
+                     "soft. Choose a smaller tile size.") % (biggest * 100))
     return finish(Gimp.PDBStatusType.SUCCESS)
 
 
@@ -3910,20 +3982,20 @@ SHAPE_TAB = [0]
 
 
 def shape_dialog(procedure, config):
-    dialog = GimpUi.ProcedureDialog.new(procedure, config, "Shape Photos")
-    dialog.set_ok_label("_Shape photos")
+    dialog = GimpUi.ProcedureDialog.new(procedure, config, _("Shape Photos"))
+    dialog.set_ok_label(_("_Shape photos"))
     dialog.set_size_request(560, -1)
     for name in ("shape-points", "shape-rotation", "shape-roundness",
                  "tile-pixels", "tile-percent", "tile-gap"):
         dialog.get_scale_entry(name, 1.0)
     tabs = (
-        ("shape", "Shape", ["output", "shape-kind", "shape-points",
-                            "shape-rotation", "shape-roundness",
-                            "proportion"]),
-        ("photos", "Photos", ["fit-mode", "crop-position", "empty-fill",
-                              "empty-colour", "tile-size", "tile-pixels",
-                              "tile-percent", "tile-gap",
-                              "interpolation", "include-hidden"]),
+        ("shape", _("Shape"), ["output", "shape-kind", "shape-points",
+                               "shape-rotation", "shape-roundness",
+                               "proportion"]),
+        ("photos", _("Photos"), ["fit-mode", "crop-position", "empty-fill",
+                                 "empty-colour", "tile-size", "tile-pixels",
+                                 "tile-percent", "tile-gap",
+                                 "interpolation", "include-hidden"]),
     )
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
@@ -3979,12 +4051,12 @@ def make_shapes_procedure(plugin, name):
         Gimp.ProcedureSensitivityMask.DRAWABLE |
         Gimp.ProcedureSensitivityMask.DRAWABLES |
         Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
-    proc.set_menu_label("Shape _Photos...")
+    proc.set_menu_label(_("Shape _Photos..."))
     proc.add_menu_path(MENU_PATH)
     proc.set_documentation(
-        "Give every photo a shape",
-        "Cuts every layer into a circle, heart, star or any other shape, "
-        "each photo on its own layer.", name)
+        _("Give every photo a shape"),
+        _("Cuts every layer into a circle, heart, star or any other shape, "
+          "each photo on its own layer."), name)
     proc.set_attribution("Patrice Laborda (PixLab)",
                          "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
                          "https://github.com/PatLabGit/GIMP-Stuff", "2026")
@@ -4000,65 +4072,65 @@ def make_shapes_procedure(plugin, name):
     def boolean(prop, label, default, hint=""):
         proc.add_boolean_argument(prop, label, hint, default, rw)
 
-    choice("shape-kind", "Shape", [
-        ("circle", "Circle (an ellipse for wide photos)"),
-        ("rectangle", "Rectangle (Roundness rounds the corners)"),
-        ("diamond", "Diamond"), ("triangle", "Triangle"),
-        ("hexagon", "Hexagon"),
-        ("polygon", "Polygon (Points = number of sides)"),
-        ("star", "Star (Points = number of tips)"),
-        ("heart", "Heart"),
-        ("flower", "Flower (Points = number of petals)"),
-        ("selection", "Your selection"),
-        ("path", "Your path (the inside of it)"),
-        ("layer", "Your top layer (its opaque part)")], "circle",
-        "Selection, path and top layer use the same rules as Collage "
-        "Montage. The top layer is not shaped, it only gives the shape")
-    integer("shape-points", "Points (sides, tips or petals)", 3, 12, 5)
-    integer("shape-rotation", "Rotation (degrees)", 0, 360, 0)
-    integer("shape-roundness", "Roundness of the corners (%)", 0, 100, 0,
-            "0 keeps sharp corners, as in a crisp diamond")
-    choice("proportion", "Proportions of the shape", [
-        ("photo", "Same as each photo"), ("square", "Square 1:1"),
-        ("4:3", "Landscape 4:3"), ("3:4", "Portrait 3:4"),
-        ("16:9", "Wide 16:9"), ("9:16", "Tall 9:16"),
-        ("drawn", "As drawn (your own shape only)")], "photo",
-        "'Same as each photo' stretches the shape to the photo's "
-        "proportions: a circle becomes an ellipse on a wide photo")
-    choice("fit-mode", "Photo in the shape", [
-        ("fill", "Fill the shape: the photo is cropped to fit"),
-        ("whole", "Whole photo inside the shape")], "fill")
-    choice("crop-position", "Crop position", [
-        ("centre", "Centre"),
-        ("high", "A little high (keeps faces)"),
-        ("top", "Top")], "centre",
-        "Which part of the photo is kept when it has to be cropped")
-    choice("empty-fill", "The empty part of the shape", [
-        ("blur", "A blurred, enlarged copy of the photo"),
-        ("colour", "A colour")], "blur",
-        "A layer is always a rectangle, so the part of the shape the photo "
-        "does not cover is filled")
+    choice("shape-kind", _("Shape"), [
+        ("circle", _("Circle (an ellipse for wide photos)")),
+        ("rectangle", _("Rectangle (Roundness rounds the corners)")),
+        ("diamond", _("Diamond")), ("triangle", _("Triangle")),
+        ("hexagon", _("Hexagon")),
+        ("polygon", _("Polygon (Points = number of sides)")),
+        ("star", _("Star (Points = number of tips)")),
+        ("heart", _("Heart")),
+        ("flower", _("Flower (Points = number of petals)")),
+        ("selection", _("Your selection")),
+        ("path", _("Your path (the inside of it)")),
+        ("layer", _("Your top layer (its opaque part)"))], "circle",
+        _("Selection, path and top layer use the same rules as Collage "
+          "Montage. The top layer is not shaped, it only gives the shape"))
+    integer("shape-points", _("Points (sides, tips or petals)"), 3, 12, 5)
+    integer("shape-rotation", _("Rotation (degrees)"), 0, 360, 0)
+    integer("shape-roundness", _("Roundness of the corners (%)"), 0, 100, 0,
+            _("0 keeps sharp corners, as in a crisp diamond"))
+    choice("proportion", _("Proportions of the shape"), [
+        ("photo", _("Same as each photo")), ("square", _("Square 1:1")),
+        ("4:3", _("Landscape 4:3")), ("3:4", _("Portrait 3:4")),
+        ("16:9", _("Wide 16:9")), ("9:16", _("Tall 9:16")),
+        ("drawn", _("As drawn (your own shape only)"))], "photo",
+        _("'Same as each photo' stretches the shape to the photo's "
+          "proportions: a circle becomes an ellipse on a wide photo"))
+    choice("fit-mode", _("Photo in the shape"), [
+        ("fill", _("Fill the shape: the photo is cropped to fit")),
+        ("whole", _("Whole photo inside the shape"))], "fill")
+    choice("crop-position", _("Crop position"), [
+        ("centre", _("Centre")),
+        ("high", _("A little high (keeps faces)")),
+        ("top", _("Top"))], "centre",
+        _("Which part of the photo is kept when it has to be cropped"))
+    choice("empty-fill", _("The empty part of the shape"), [
+        ("blur", _("A blurred, enlarged copy of the photo")),
+        ("colour", _("A colour"))], "blur",
+        _("A layer is always a rectangle, so the part of the shape the photo "
+          "does not cover is filled"))
     Gegl.init(None)
-    proc.add_color_argument("empty-colour", "Colour", "", True,
+    proc.add_color_argument("empty-colour", _("Colour"), "", True,
                             Gegl.Color.new("white"), rw)
-    choice("tile-size", "Size of the shaped photos", [
-        ("own", "Each photo keeps its own size"),
-        ("pixels", "All the same: longest side in pixels"),
-        ("percent", "Each photo scaled to a percentage")], "own")
-    integer("tile-pixels", "Longest side (px)", 16, 12000, 800)
-    integer("tile-percent", "Percentage of the original size", 5, 400, 100)
-    choice("output", "Result", [
-        ("new", "New image, layers in the same places"),
-        ("side", "New image, side by side (huge image, slower)"),
-        ("current", "This image (its layers are changed)")], "new",
-        "'New image' keeps the photos where they are, on top of each "
-        "other, so the image stays about as big as the original")
-    integer("tile-gap", "Space between the photos (px)", 0, 300, 20,
-            "Only for the side by side result")
-    choice("interpolation", "Resize quality", [
-        ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
+    choice("tile-size", _("Size of the shaped photos"), [
+        ("own", _("Each photo keeps its own size")),
+        ("pixels", _("All the same: longest side in pixels")),
+        ("percent", _("Each photo scaled to a percentage"))], "own")
+    integer("tile-pixels", _("Longest side (px)"), 16, 12000, 800)
+    integer("tile-percent", _("Percentage of the original size"), 5, 400, 100)
+    choice("output", _("Result"), [
+        ("new", _("New image, layers in the same places")),
+        ("side", _("New image, side by side (huge image, slower)")),
+        ("current", _("This image (its layers are changed)"))], "new",
+        _("'New image' keeps the photos where they are, on top of each "
+          "other, so the image stays about as big as the original"))
+    integer("tile-gap", _("Space between the photos (px)"), 0, 300, 20,
+            _("Only for the side by side result"))
+    choice("interpolation", _("Resize quality"), [
+        ("none", _("None")), ("linear", _("Linear")), ("cubic", _("Cubic")),
         ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
-    boolean("include-hidden", "Include hidden layers", False)
+    boolean("include-hidden", _("Include hidden layers"), False)
     return proc
 
 
@@ -4088,15 +4160,15 @@ class CollageMontage(Gimp.PlugIn):
             Gimp.ProcedureSensitivityMask.DRAWABLE |
             Gimp.ProcedureSensitivityMask.DRAWABLES |
             Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
-        proc.set_menu_label("Collage Monta_ge...")
+        proc.set_menu_label(_("Collage Monta_ge..."))
         proc.add_menu_path(MENU_PATH)
         proc.set_documentation(
-            "Arrange all layers as a photo collage",
-            "Packs every layer, without cropping or distortion, into a "
-            "collage. Layers with a colour tag are favourites.", name)
+            _("Arrange all layers as a photo collage"),
+            _("Packs every layer, without cropping or distortion, into a "
+              "collage. Layers with a colour tag are favourites."), name)
         proc.set_attribution("Patrice Laborda (PixLab)",
-                         "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
-                         "https://github.com/PatLabGit/GIMP-Stuff", "2026")
+                             "\u00a9 2026 Patrice Laborda, GNU GPL v3 - "
+                             "https://github.com/PatLabGit/GIMP-Stuff", "2026")
 
         rw = GObject.ParamFlags.READWRITE
 
@@ -4110,186 +4182,186 @@ class CollageMontage(Gimp.PlugIn):
         def boolean(prop, label, default, hint=""):
             proc.add_boolean_argument(prop, label, hint, default, rw)
 
-        choice("output", "Output", [
-            ("new", "New image"),
-            ("current", "Rearrange this image")], "new")
-        choice("preset", "Canvas preset", [
+        choice("output", _("Output"), [
+            ("new", _("New image")),
+            ("current", _("Rearrange this image"))], "new")
+        choice("preset", _("Canvas preset"), [
             ("a0", "A0"), ("a1", "A1"), ("a2", "A2"), ("a3", "A3"),
-            ("a4", "A4"), ("square", "Screen: square 1080"),
-            ("fullhd", "Screen: Full HD"), ("uhd", "Screen: 4K"),
-            ("custom", "Custom (sliders)")], "a2")
-        choice("orientation", "Orientation", [
-            ("portrait", "Portrait"), ("landscape", "Landscape")], "portrait")
+            ("a4", "A4"), ("square", _("Screen: square 1080")),
+            ("fullhd", _("Screen: Full HD")), ("uhd", _("Screen: 4K")),
+            ("custom", _("Custom (sliders)"))], "a2")
+        choice("orientation", _("Orientation"), [
+            ("portrait", _("Portrait")), ("landscape", _("Landscape"))], "portrait")
         integer("dpi", "DPI", 72, 1200, 300)
-        choice("pages-mode", "Split into pages", [
-            ("off", "No: one collage"),
-            ("per-page", "By photos per page"),
-            ("count", "By number of pages")], "off",
-            "Several pages are always made as new, flattened images")
-        integer("photos-per-page", "Photos per page", 4, 1000, 100)
-        integer("page-count", "Number of pages", 2, MAX_PAGES, 2)
-        choice("page-order", "Photos on the pages", [
-            ("layers", "In layer order"),
-            ("mixed", "Mixed: pages look alike")], "layers")
-        boolean("flatten", "Flatten when done (photos on one layer)", False,
-                "The background colour always stays on its own layer, so you "
+        choice("pages-mode", _("Split into pages"), [
+            ("off", _("No: one collage")),
+            ("per-page", _("By photos per page")),
+            ("count", _("By number of pages"))], "off",
+            _("Several pages are always made as new, flattened images"))
+        integer("photos-per-page", _("Photos per page"), 4, 1000, 100)
+        integer("page-count", _("Number of pages"), 2, MAX_PAGES, 2)
+        choice("page-order", _("Photos on the pages"), [
+            ("layers", _("In layer order")),
+            ("mixed", _("Mixed: pages look alike"))], "layers")
+        boolean("flatten", _("Flatten when done (photos on one layer)"), False,
+                _("The background colour always stays on its own layer, so you "
                 "can change it afterwards. Always on when there are several "
-                "pages, to save memory")
-        integer("canvas-width", "Canvas width (px)", 100, MAX_SIDE, 4961)
-        integer("canvas-height", "Canvas height (px)", 100, MAX_SIDE, 7016)
-        choice("sizing-mode", "Photos sizing mode", [
-            ("auto-fit", "Auto fit: keep canvas, calculate resize"),
-            ("auto-canvas", "Auto canvas: photo size % sets the canvas")],
+                  "pages, to save memory"))
+        integer("canvas-width", _("Canvas width (px)"), 100, MAX_SIDE, 4961)
+        integer("canvas-height", _("Canvas height (px)"), 100, MAX_SIDE, 7016)
+        choice("sizing-mode", _("Photos sizing mode"), [
+            ("auto-fit", _("Auto fit: keep canvas, calculate resize")),
+            ("auto-canvas", _("Auto canvas: photo size % sets the canvas"))],
             "auto-fit",
-            "Auto canvas keeps the shape of the chosen canvas")
-        integer("resize-percent", "Photo size (% of original)", 1, 100, 50,
-                "Used by Auto canvas")
-        integer("balance", "Size balancing (%)", 0, 100, 0,
-                "For Mosaic, Balanced and Frame. 0 keeps relative sizes, "
-                "100 makes areas about equal")
-        choice("interpolation", "Resize quality", [
-            ("none", "None"), ("linear", "Linear"), ("cubic", "Cubic"),
+            _("Auto canvas keeps the shape of the chosen canvas"))
+        integer("resize-percent", _("Photo size (% of original)"), 1, 100, 50,
+                _("Used by Auto canvas"))
+        integer("balance", _("Size balancing (%)"), 0, 100, 0,
+                _("For Mosaic, Balanced and Frame. 0 keeps relative sizes, "
+                "100 makes areas about equal"))
+        choice("interpolation", _("Resize quality"), [
+            ("none", _("None")), ("linear", _("Linear")), ("cubic", _("Cubic")),
             ("nohalo", "NoHalo"), ("lohalo", "LoHalo")], "cubic")
-        choice("arrangement", "Arrangement", [
-            ("mosaic", "Mosaic: free"),
-            ("small-centre", "Small in the centre"),
-            ("big-centre", "Big in the centre"),
-            ("rings", "Rings (60 photos or more)"),
-            ("balanced", "Balanced: big photos spread out"),
-            ("frame", "Frame (empty centre)"),
-            ("grid", "Grid: identical boxes"),
-            ("scatter", "Scattered prints: overlapping"),
-            ("diamonds", "Diamonds: diagonal mosaic")], "mosaic")
-        integer("centre-contrast", "Size contrast (%)", 150, 500, 300,
-                "Largest against smallest, for the centre and ring layouts")
-        integer("frame-opening", "Frame opening (%)", 10, 80, 45,
-                "Size of the empty centre, for Frame only")
-        choice("grid-shape", "Grid box shape", [
-            ("auto", "Auto: follows most photos"),
-            ("landscape", "Landscape"), ("portrait", "Portrait"),
-            ("square", "Square")], "auto")
-        choice("grid-fit", "Grid fit", [
-            ("borders", "Borders: whole photo"),
-            ("crop", "Crop: fill the box")], "borders")
-        integer("scatter-overlap", "Overlap (%)", 0, 100, 30,
-                "How much the photos cover each other. Scattered prints only")
-        integer("scatter-rotation", "Rotation, up to (degrees)", 0, 45, 12,
-                "Each photo is turned left or right by a random angle")
-        boolean("scatter-outside", "Allow photos outside the canvas", False,
-                "Photos may stick out past the edge, like prints on a table")
-        choice("shape-source", "Fill a shape", [
-            ("off", "No shape"),
-            ("selection", "The current selection"),
-            ("path", "The path, as a shape (inside the outline)"),
-            ("layer", "The top layer: its opaque part"),
-            ("path-line", "The path, as a line (photos along it)")], "off",
-            "The photos fill the shape and the result opens as a new image. "
-            "For the top layer, put it last in the stack: it is not used as "
-            "a photo.")
-        choice("fill-style", "Shape filling", [
-            ("rows", "Tidy rows (best with 100 photos or more)"),
-            ("scatter", "Scattered prints (30 photos or more)")], "rows",
-            "For a path line: Tidy rows is one neat row, Scattered prints "
-            "spreads the photos loosely around the line")
-        choice("path-order", "Order along the path", [
-            ("bottom", "Bottom to top of the layer stack"),
-            ("top", "Top to bottom of the layer stack"),
-            ("random", "Random (follows the seed number)")], "bottom",
-            "The first photo sits at the first point of the path")
-        boolean("path-follow", "Turn photos to follow the path", True)
-        integer("path-rows", "Rows along the path (1 to 3)", 1, 3, 1,
-                "2 or 3 rows side by side. The photos zigzag along the path.")
-        integer("path-spread", "Spread across the path (%)", 0, 100, 50,
-                "How far photos wander sideways from the line, as a share "
-                "of the photo height. Scattered prints only")
-        choice("shape-edge", "Shape edge", [
-            ("whole", "Whole photos: nothing is cut"),
-            ("cut", "Cut to shape: photos reach the edge")], "whole",
-            "Cut to shape trims the photos that cross the outline")
-        boolean("use-all", "Use all photos, whatever it takes", False,
-                "Normally the photos only go inside the shape. If they do "
+        choice("arrangement", _("Arrangement"), [
+            ("mosaic", _("Mosaic: free")),
+            ("small-centre", _("Small in the centre")),
+            ("big-centre", _("Big in the centre")),
+            ("rings", _("Rings (60 photos or more)")),
+            ("balanced", _("Balanced: big photos spread out")),
+            ("frame", _("Frame (empty centre)")),
+            ("grid", _("Grid: identical boxes")),
+            ("scatter", _("Scattered prints: overlapping")),
+            ("diamonds", _("Diamonds: diagonal mosaic"))], "mosaic")
+        integer("centre-contrast", _("Size contrast (%)"), 150, 500, 300,
+                _("Largest against smallest, for the centre and ring layouts"))
+        integer("frame-opening", _("Frame opening (%)"), 10, 80, 45,
+                _("Size of the empty centre, for Frame only"))
+        choice("grid-shape", _("Grid box shape"), [
+            ("auto", _("Auto: follows most photos")),
+            ("landscape", _("Landscape")), ("portrait", _("Portrait")),
+            ("square", _("Square"))], "auto")
+        choice("grid-fit", _("Grid fit"), [
+            ("borders", _("Borders: whole photo")),
+            ("crop", _("Crop: fill the box"))], "borders")
+        integer("scatter-overlap", _("Overlap (%)"), 0, 100, 30,
+                _("How much the photos cover each other. Scattered prints only"))
+        integer("scatter-rotation", _("Rotation, up to (degrees)"), 0, 45, 12,
+                _("Each photo is turned left or right by a random angle"))
+        boolean("scatter-outside", _("Allow photos outside the canvas"), False,
+                _("Photos may stick out past the edge, like prints on a table"))
+        choice("shape-source", _("Fill a shape"), [
+            ("off", _("No shape")),
+            ("selection", _("The current selection")),
+            ("path", _("The path, as a shape (inside the outline)")),
+            ("layer", _("The top layer: its opaque part")),
+            ("path-line", _("The path, as a line (photos along it)"))], "off",
+            _("The photos fill the shape and the result opens as a new image. "
+              "For the top layer, put it last in the stack: it is not used as "
+              "a photo."))
+        choice("fill-style", _("Shape filling"), [
+            ("rows", _("Tidy rows (best with 100 photos or more)")),
+            ("scatter", _("Scattered prints (30 photos or more)"))], "rows",
+            _("For a path line: Tidy rows is one neat row, Scattered prints "
+              "spreads the photos loosely around the line"))
+        choice("path-order", _("Order along the path"), [
+            ("bottom", _("Bottom to top of the layer stack")),
+            ("top", _("Top to bottom of the layer stack")),
+            ("random", _("Random (follows the seed number)"))], "bottom",
+            _("The first photo sits at the first point of the path"))
+        boolean("path-follow", _("Turn photos to follow the path"), True)
+        integer("path-rows", _("Rows along the path (1 to 3)"), 1, 3, 1,
+                _("2 or 3 rows side by side. The photos zigzag along the path."))
+        integer("path-spread", _("Spread across the path (%)"), 0, 100, 50,
+                _("How far photos wander sideways from the line, as a share "
+                "of the photo height. Scattered prints only"))
+        choice("shape-edge", _("Shape edge"), [
+            ("whole", _("Whole photos: nothing is cut")),
+            ("cut", _("Cut to shape: photos reach the edge"))], "whole",
+            _("Cut to shape trims the photos that cross the outline"))
+        boolean("use-all", _("Use all photos, whatever it takes"), False,
+                _("Normally the photos only go inside the shape. If they do "
                 "not fit, you get a message. With this ticked, a second, "
-                "looser try shrinks the photos and lets some stick out of "
-                "the outline a little, so every photo is used. Tick Cut to "
-                "shape to trim the parts that stick out.")
-        boolean("scatter-flatten", "Flatten when done (photos on one layer)",
+                  "looser try shrinks the photos and lets some stick out of "
+                  "the outline a little, so every photo is used. Tick Cut to "
+                  "shape to trim the parts that stick out."))
+        boolean("scatter-flatten", _("Flatten when done (photos on one layer)"),
                 True,
-                "Untick to keep every photo on its own layer, so you can "
+                _("Untick to keep every photo on its own layer, so you can "
                 "fine tune them. The background colour always stays on its "
-                "own layer. Several pages are always flattened.")
-        integer("spacing", "Space between photos (px)", 0, 500, 10)
-        integer("margin", "Outer margin (px)", 0, 500, 20)
-        integer("favourite-size", "Favourite size (%)", 100, 300, 150,
-                "Layers with any colour tag are favourites. 150 = about 1.5 "
-                "times wider and taller")
-        choice("favourite-position", "Favourite position", [
-            ("arrangement", "Follow the arrangement"),
-            ("centre", "Centre"), ("spread", "Spread evenly")],
+                  "own layer. Several pages are always flattened."))
+        integer("spacing", _("Space between photos (px)"), 0, 500, 10)
+        integer("margin", _("Outer margin (px)"), 0, 500, 20)
+        integer("favourite-size", _("Favourite size (%)"), 100, 300, 150,
+                _("Layers with any colour tag are favourites. 150 = about 1.5 "
+                "times wider and taller"))
+        choice("favourite-position", _("Favourite position"), [
+            ("arrangement", _("Follow the arrangement")),
+            ("centre", _("Centre")), ("spread", _("Spread evenly"))],
             "arrangement")
-        integer("diamond-size", "Diamonds across (0 = automatic)", 0, 60, 0,
-                "How many diamonds fit across the canvas. 0 chooses the size "
-                "that matches your number of photos")
-        integer("diamond-big", "Big diamonds (% of the photos)", 0, 40, 15,
-                "Some pieces join 2 or 4 cells into a bigger photo. "
-                "Favourites get the biggest ones")
-        choice("diamond-edges", "Pieces at the canvas edge", [
-            ("cut", "Keep them, cut by the edge"),
-            ("whole", "Whole diamonds only")], "cut")
-        integer("diamond-angle", "Angle of the grid (degrees)", 20, 70, 45,
-                "45 gives true diamonds")
-        choice("diamond-crop", "Which part of the photo to keep", [
-            ("centre", "Centre"), ("high", "A little high (keeps faces)"),
-            ("top", "Top")], "centre")
-        boolean("add-background", "Add a background colour", True)
+        integer("diamond-size", _("Diamonds across (0 = automatic)"), 0, 60, 0,
+                _("How many diamonds fit across the canvas. 0 chooses the size "
+                "that matches your number of photos"))
+        integer("diamond-big", _("Big diamonds (% of the photos)"), 0, 40, 15,
+                _("Some pieces join 2 or 4 cells into a bigger photo. "
+                "Favourites get the biggest ones"))
+        choice("diamond-edges", _("Pieces at the canvas edge"), [
+            ("cut", _("Keep them, cut by the edge")),
+            ("whole", _("Whole diamonds only"))], "cut")
+        integer("diamond-angle", _("Angle of the grid (degrees)"), 20, 70, 45,
+                _("45 gives true diamonds"))
+        choice("diamond-crop", _("Which part of the photo to keep"), [
+            ("centre", _("Centre")), ("high", _("A little high (keeps faces)")),
+            ("top", _("Top"))], "centre")
+        boolean("add-background", _("Add a background colour"), True)
 
         Gegl.init(None)
         white = Gegl.Color.new("white")
-        proc.add_color_argument("background-color", "Background colour", "",
+        proc.add_color_argument("background-color", _("Background colour"), "",
                                 True, white, rw)
-        boolean("include-hidden", "Include hidden layers", False)
-        integer("effort", "Optimisation effort", 1, 5, 2,
-                "Higher tries more layouts and takes longer")
-        integer("seed", "Seed number (0 to 999999)", 0, 999999, 1,
-                "The seed number affects the randomisation of the photo "
+        boolean("include-hidden", _("Include hidden layers"), False)
+        integer("effort", _("Optimisation effort"), 1, 5, 2,
+                _("Higher tries more layouts and takes longer"))
+        integer("seed", _("Seed number (0 to 999999)"), 0, 999999, 1,
+                _("The seed number affects the randomisation of the photo "
                 "arrangement and placement on the canvas. The same number, "
-                "with the same photos and settings, gives the same layout.")
-        choice("tilt-mode", "Tilt", [
-            ("off", "Off"), ("same", "Same angle for all photos"),
-            ("random", "Random angle per photo")], "off")
-        integer("tilt-angle", "Tilt angle (degrees)", -90, 90, 10,
-                "Negative tilts left, positive tilts right. 90 turns the "
-                "photos with no loss of space.")
-        integer("tilt-random", "Random tilt, up to (degrees)", 1, 15, 5,
-                "Each photo gets its own angle, left or right")
-        boolean("rounded-corners", "Rounded corners", False)
-        integer("corner-radius", "Corner radius (% of shorter side)", 1, 50,
-                12, "50 makes circles from square photos")
-        integer("border-width", "Border width (px)", 0, 100, 0,
-                "0 means no border")
-        integer("stamp-edge", "Stamp edge (0 = off)", 0, 100, 0,
-                "Perforated edge like a postage stamp. Low: big holes, few "
+                  "with the same photos and settings, gives the same layout."))
+        choice("tilt-mode", _("Tilt"), [
+            ("off", _("Off")), ("same", _("Same angle for all photos")),
+            ("random", _("Random angle per photo"))], "off")
+        integer("tilt-angle", _("Tilt angle (degrees)"), -90, 90, 10,
+                _("Negative tilts left, positive tilts right. 90 turns the "
+                "photos with no loss of space."))
+        integer("tilt-random", _("Random tilt, up to (degrees)"), 1, 15, 5,
+                _("Each photo gets its own angle, left or right"))
+        boolean("rounded-corners", _("Rounded corners"), False)
+        integer("corner-radius", _("Corner radius (% of shorter side)"), 1, 50,
+                12, _("50 makes circles from square photos"))
+        integer("border-width", _("Border width (px)"), 0, 100, 0,
+                _("0 means no border"))
+        integer("stamp-edge", _("Stamp edge (0 = off)"), 0, 100, 0,
+                _("Perforated edge like a postage stamp. Low: big holes, few "
                 "of them. High: small holes, many of them. The size follows "
-                "the border width")
-        choice("border-fill", "Border", [
-            ("colour", "Colour"), ("gradient", "Active gradient"),
-            ("blur", "Blurred copy of the photo")], "colour")
-        choice("gradient-shape", "Gradient shape", GRADIENT_LABELS, "linear",
-               "Shape of the gradient used for the border. The colours come "
-               "from GIMP's active gradient")
-        proc.add_color_argument("border-color", "Border colour", "", True,
+                  "the border width"))
+        choice("border-fill", _("Border"), [
+            ("colour", _("Colour")), ("gradient", _("Active gradient")),
+            ("blur", _("Blurred copy of the photo"))], "colour")
+        choice("gradient-shape", _("Gradient shape"), GRADIENT_LABELS, "linear",
+               _("Shape of the gradient used for the border. The colours come "
+               "from GIMP's active gradient"))
+        proc.add_color_argument("border-color", _("Border colour"), "", True,
                                 Gegl.Color.new("white"), rw)
-        boolean("shadow", "Shadow", False,
-                "Gives each photo a soft shadow. Slower with many photos.")
-        proc.add_color_argument("shadow-color", "Shadow colour", "", True,
+        boolean("shadow", _("Shadow"), False,
+                _("Gives each photo a soft shadow. Slower with many photos."))
+        proc.add_color_argument("shadow-color", _("Shadow colour"), "", True,
                                 Gegl.Color.new("black"), rw)
-        boolean("shadow-separate", "Keep each shadow on its own layer", False,
-                "Off: the shadow is merged into its photo, one layer per "
-                "photo. On: every shadow is a separate layer under its photo")
-        integer("shadow-opacity", "Shadow opacity (%)", 0, 100, 60)
-        integer("shadow-angle", "Shadow direction (degrees)", 0, 360, 315,
-                "0 is right, 90 is up, 315 is down and right")
-        integer("shadow-distance", "Shadow distance (px)", 0, 100, 8)
-        integer("shadow-softness", "Shadow softness (px)", 0, 50, 6)
+        boolean("shadow-separate", _("Keep each shadow on its own layer"), False,
+                _("Off: the shadow is merged into its photo, one layer per "
+                "photo. On: every shadow is a separate layer under its photo"))
+        integer("shadow-opacity", _("Shadow opacity (%)"), 0, 100, 60)
+        integer("shadow-angle", _("Shadow direction (degrees)"), 0, 360, 315,
+                _("0 is right, 90 is up, 315 is down and right"))
+        integer("shadow-distance", _("Shadow distance (px)"), 0, 100, 8)
+        integer("shadow-softness", _("Shadow softness (px)"), 0, 50, 6)
         return proc
 
 
