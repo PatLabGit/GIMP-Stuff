@@ -25,6 +25,7 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 
 * **[Collage Montage](./collage-montage/):** A GIMP 3 plugin for creating photo collages from existing image layers.
 * **[Contact Sheet](./collage-montage/):** A GIMP 3 plugin for creating contact sheets included in Collage Montage.
+* **[Shape Photos](./collage-montage/):** A GIMP 3 plugin to batch shape your photos (Heart, Hexagon, your own shape, etc...)
 #### Localization:
 > Translated in 34 Languages, All locale JSON files can be opened with Gettext or Poedit, and edited (duplicate en.json to your locale, e.g fr.json for French, then use your preferred translator (Gettext, PoEdit, etc...)
 
