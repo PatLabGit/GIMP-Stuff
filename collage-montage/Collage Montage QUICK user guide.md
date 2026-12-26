@@ -138,7 +138,7 @@ Set **Split into pages** on the Canvas tab for many photos (by photos per page, 
 
 ## 8. Buttons
 
-- **Preview:** shows the layout as coloured rectangles, with the final size, how much the photos are resized and the memory needed. The last line tells how many layers are used: *Photos used: 193 of 195 layers (1 used as the shape, 1 hidden)*. Hidden layers are skipped unless *Include hidden layers* is ticked. The Contact Sheet preview shows the same line. The window can be enlarged. Red outlines are favourites. Shadows are not drawn in the Preview.
+- **Preview:** shows the layout as coloured rectangles, with the final size, how much the photos are resized and the memory needed. The last line tells how many layers are used: *Photos used: 193 of 195 layers (1 used as the shape, 1 hidden)*. Hidden layers are skipped unless *Include hidden layers* is ticked. The Contact Sheet preview shows the same line. The window can be enlarged, and the plug-in remembers its size for next time, even after GIMP is restarted (separately for Collage and Contact Sheet; it never opens bigger than your screen). The sizes are kept in a small file, `collage-montage-windows.json`, in GIMP's user folder (for example `~/.config/GIMP/3.2`); delete it to go back to the default sizes. Red outlines are favourites. Shadows are not drawn in the Preview.
   - **Reshuffle:** a different layout.
   - **Back to settings:** returns to the tab you were on.
   - **Build collage:** creates the image.
@@ -198,6 +198,8 @@ Open **Windows > Dockable Dialogs > Error Console** and send the exact message, 
 
 **Filters > Combine > Collage Montage & Shape > Shape Photos...** cuts every layer into a shape, each photo staying on its own layer with its own name. Use the result alone, or feed it to **Collage Montage** to pack the shaped photos into a collage.
 
+**Preview:** the **Preview** button shows every shaped photo as an outline on the finished canvas (with the whole photo drawn lighter inside the shape when *Whole photo inside the shape* is chosen), the result size, whether the canvas will grow, and for the side by side result the memory needed. Nothing is changed in your image until you click **Shape photos**. Like the other previews, the window can be enlarged and its size is remembered.
+
 **Tab Shape**
 - **Result:** *New image* (default: the shaped photos keep their places, one on top of the other, as in the original, so the image stays about as big), *New image, side by side* (every photo laid out in rows: a huge image and slower, and the space between photos is set on the Photos tab) or *This image* (its own layers are cut in place; Edit > Undo brings them back).
 - **Shape:** circle, rectangle, diamond, triangle, hexagon, polygon, star, heart, flower, or your own: the current selection, the path, or the top layer's opaque part (same rules as section 6). With your own shape, the top layer is not shaped.
@@ -209,7 +211,7 @@ Open **Windows > Dockable Dialogs > Error Console** and send the exact message, 
 **Tab Photos**
 - **Photo in the shape:** *Fill the shape* (default; the photo is cropped to fit) or *Whole photo inside the shape* (the photo is made as big as it can be inside the outline).
 - **Crop position** (Fill): *Centre*, *A little high* (keeps more of the top, where faces usually are) or *Top*.
-- **The empty part of the shape** (Whole photo): *A blurred, enlarged copy of the photo* (default) or *A colour*.
+- **Empty part** (Whole photo): *Blurred photo* (default: a blurred, enlarged copy of the photo), *Colour* (the colour button sits on the same row) or *Gradient* (GIMP's active gradient, with a **Gradient shape** list in place of the colour button, as for the borders in Collage Montage).
 - **Size of the shaped photos:** *Each photo keeps its own size* (default, nothing is enlarged), *All the same* (longest side in pixels) or *a percentage* of the original. A message tells you if photos were enlarged.
 
 If a shaped photo is bigger than the canvas (a big photo with *Whole photo inside the shape* makes a bigger shape), the canvas grows by itself to hold it, like **Image > Fit Canvas to Layers**. GIMP can only cut inside the canvas.

@@ -1,0 +1,155 @@
+🇬🇧 The User Interface of Collage Montage is in English.
+🇪🇸 La interfaz de usuario para collages y montajes fotográficos está en español.
+🇫🇷 L'interface graphique pour les collages de photos et les montages est en français.
+🇵🇹 A interface de utilizador para colagens e montagens fotográficas está em português.
+🇧🇷 A interface do usuário para colagens e montagens de fotos está em português do Brasil.
+🇮🇹 L'interfaccia utente per la creazione di collage e fotomontaggi è in italiano.
+🇮🇳 फ़ोटो कोलाज और फ़ोटो मोंटाज के लिए ग्राफ़िकल इंटरफ़ेस हिंदी में है।
+🇳🇱 De gebruikersinterface voor fotocollages en montages is in het Nederlands.
+🇩🇪 Die Benutzeroberfläche für Fotocollagen und Montagen ist auf Deutsch.
+🇷🇺 Пользовательский интерфейс для фотоколлажей и фотомонтажа доступен на русском языке.
+🇯🇵 インターフェースは写真コラージュとモンタージュのための日本語版です。
+🇻🇳 Giao diện người dùng dành cho ghép ảnh và chỉnh sửa ảnh ghép bằng tiếng Việt.
+🇹🇷 Fotoğraf kolajları ve montajları için kullanıcı arayüzü Türkçedir.
+🇰🇷 사진 콜라주 및 몽타주 사용자 인터페이스는 한국어로 제공됩니다.
+🇹🇭 ส่วนติดต่อผู้ใช้สำหรับการสร้างภาพตัดปะและภาพประกอบอยู่ในภาษาไทย
+🇵🇱 Interfejs użytkownika do tworzenia kolaży i fotomontaży jest w języku polskim.
+🇺🇦 Інтерфейс користувача для фотоколажів і фотомонтажу доступний українською мовою.
+🇨🇳 照片拼贴与合成的用户界面提供简体中文版本。
+🇭🇺 A felhasználói felület fotókollázsok és montázsok készítéséhez magyar nyelvű.
+🇨🇿 Uživatelské rozhraní programu pro fotografické koláže a montáže je v češtině.
+🇲🇰 Корисничкиот интерфејс за фото-колажи и монтажа е на македонски јазик.
+🇷🇸 Korisnički interfejs za foto-kolaže i montaže je na srpskom jeziku.
+🇬🇷 Η διεπαφή χρήστη για τη δημιουργία φωτογραφικών κολάζ και μοντάζ είναι στα ελληνικά.
+🇸🇮 Uporabniški vmesnik za fotografske kolaže in montaže je v slovenščini.
+🇧🇬 Интерфейсът на програмата за фотоколажи и монтажи е на български.
+🇷🇴 Interfața utilizatorului pentru colaje și montaje foto este în limba română.
+🇰🇿 Қазақша фотоколлаждар мен монтаждарға арналған пайдаланушы интерфейсі.
+🇸🇪 Användargränssnittet för fotokollage och montage är på svenska.
+🇹🇼 照片拼貼與合成的使用者介面提供繁體中文版本。
+🇩🇰 Brugergrænsefladen til foto-collager og montager er på dansk.
+🇫🇮 Valokuvakollaasien ja kuvakoosteiden käyttöliittymä on suomeksi.
+🇳🇴 Brukergrensesnittet for fotokollasjer og montasjer er på norsk.
+🇱🇦 ສ່ວນຕິດຕໍ່ກຣາຟິກສຳລັບການຈັດຮູບພາບເປັນຄອລາຈ ແລະການປະກອບຮູບພາບແມ່ນເປັນພາສາລາວ.
+🇸🇰 Používateľské rozhranie na tvorbu fotografických koláží a montáží je v slovenčine.
+🇱🇹 Nuotraukų koliažų ir montažų naudotojo sąsaja yra lietuvių kalba.
+🇱🇻 Fotokolāžu un montāžu lietotāja saskarne ir latviešu valodā.
+🇪🇪 Fotokollaažide ja montaažide kasutajaliides on eesti keeles.
+🇦🇩 La interfície gràfica per a collages i muntatges fotogràfics està en català.
+
+🇬🇧 Photo Collage and Montage is in English.
+🇪🇸 El collage y montaje fotográfico está en español.
+🇫🇷 Le collage et le montage photo sont en français.
+🇵🇹 A colagem e a montagem fotográfica estão em português.
+🇧🇷 A colagem e a montagem de fotos estão em português do Brasil.
+🇮🇹 Il collage e il fotomontaggio sono in italiano.
+🇮🇳 फ़ोटो कोलाज और फ़ोटो मोंटाज हिंदी में हैं।
+🇳🇱 Fotocollages en fotomontages zijn in het Nederlands.
+🇩🇪 Fotocollagen und Fotomontagen sind auf Deutsch.
+🇷🇺 Фотоколлажи и фотомонтаж на русском языке.
+🇯🇵 写真コラージュとフォトモンタージュは日本語です。
+🇻🇳 Ghép ảnh và chỉnh sửa ảnh ghép bằng tiếng Việt.
+🇹🇷 Fotoğraf kolajı ve fotomontaj Türkçedir.
+🇰🇷 사진 콜라주 및 몽타주는 한국어입니다.
+🇹🇭 ภาพตัดปะและภาพตัดต่อเป็นภาษาไทย
+🇵🇱 Kolaże i fotomontaże są w języku polskim.
+🇺🇦 Фотоколажі та фотомонтаж українською мовою.
+🇨🇳 照片拼贴与合成界面为简体中文。
+🇭🇺 A fotókollázs és a fotómontázs magyar nyelvű.
+🇨🇿 Fotografické koláže a montáže jsou v češtině.
+🇲🇰 Фото-колажите и фотомонтажот се на македонски јазик.
+🇷🇸 Foto-kolaži i fotomontaže su na srpskom jeziku.
+🇬🇷 Το κολάζ και το φωτομοντάζ είναι στα ελληνικά.
+🇸🇮 Fotografski kolaži in fotomontaže so v slovenščini.
+🇧🇬 Фотоколажите и фотомонтажите са на български език.
+🇷🇴 Colajele și montaje foto sunt în limba română.
+🇰🇿 Фотоколлаждар мен фотомонтаждар қазақ тілінде.
+🇸🇪 Fotokollage och fotomontage är på svenska.
+🇹🇼 照片拼貼與合成介面為繁體中文。
+🇩🇰 Fotocollager og fotomontager er på dansk.
+🇫🇮 Valokuvakollaasit ja kuvakoosteet ovat suomeksi.
+🇳🇴 Fotokollasjer og fotomontasjer er på norsk.
+🇱🇦 ການຈັດຮູບພາບເປັນຄອລາຈ ແລະການປະກອບຮູບພາບເປັນພາສາລາວ.
+🇸🇰 Fotografické koláže a montáže sú v slovenčine.
+🇱🇹 Nuotraukų koliažai ir montažai yra lietuvių kalba.
+🇱🇻 Fotokolāžas un fotomontāžas ir latviešu valodā.
+🇪🇪 Fotokollaažid ja fotomontaažid on eesti keeles.
+🇦🇩 El collage i el muntatge fotogràfic són en català.
+
+🇬🇧 Collage Montage is available in English.
+🇪🇸 Collage Montage está disponible en español.
+🇫🇷 Collage Montage est disponible en français.
+🇵🇹 O Collage Montage está disponível em português.
+🇧🇷 O Collage Montage está disponível em português do Brasil.
+🇮🇹 Collage Montage è disponibile in italiano.
+🇮🇳 Collage Montage हिंदी में उपलब्ध है।
+🇳🇱 Collage Montage is beschikbaar in het Nederlands.
+🇩🇪 Collage Montage ist auf Deutsch verfügbar.
+🇷🇺 Collage Montage доступен на русском языке.
+🇯🇵 Collage Montage は日本語で利用できます。
+🇻🇳 Collage Montage có sẵn bằng tiếng Việt.
+🇹🇷 Collage Montage Türkçe olarak kullanılabilir.
+🇰🇷 Collage Montage는 한국어로 제공됩니다.
+🇹🇭 Collage Montage มีให้บริการเป็นภาษาไทย
+🇵🇱 Collage Montage jest dostępny w języku polskim.
+🇺🇦 Collage Montage доступний українською мовою.
+🇨🇳 Collage Montage 提供简体中文版。
+🇭🇺 A Collage Montage magyar nyelven is elérhető.
+🇨🇿 Collage Montage je k dispozici v češtině.
+🇲🇰 Collage Montage е достапен на македонски јазик.
+🇷🇸 Collage Montage je dostupan na srpskom jeziku.
+🇬🇷 Το Collage Montage είναι διαθέσιμο στα ελληνικά.
+🇸🇮 Collage Montage je na voljo v slovenščini.
+🇧🇬 Collage Montage е достъпен на български език.
+🇷🇴 Collage Montage este disponibil în limba română.
+🇰🇿 Collage Montage қазақ тілінде қолжетімді.
+🇸🇪 Collage Montage finns på svenska.
+🇹🇼 Collage Montage 提供繁體中文版。
+🇩🇰 Collage Montage er tilgængeligt på dansk.
+🇫🇮 Collage Montage on saatavilla suomeksi.
+🇳🇴 Collage Montage er tilgjengelig på norsk.
+🇱🇦 Collage Montage ມີໃຫ້ໃຊ້ເປັນພາສາລາວ.
+🇸🇰 Collage Montage je dostupný v slovenčine.
+🇱🇹 Collage Montage prieinamas lietuvių kalba.
+🇱🇻 Collage Montage ir pieejams latviešu valodā.
+🇪🇪 Collage Montage on saadaval eesti keeles.
+🇦🇩 Collage Montage està disponible en català.
+
+- The User Interface of Collage Montage is in English.
+- La interfaz de usuario para collages y montajes fotográficos está en español.
+- L'interface graphique pour les collages de photos et les montages est en français.
+- A interface de utilizador para colagens e montagens fotográficas está em português.
+- A interface do usuário para colagens e montagens de fotos está em português do Brasil.
+- L'interfaccia utente per la creazione di collage e fotomontaggi è in italiano.
+- फ़ोटो कोलाज और फ़ोटो मोंटाज के लिए ग्राफ़िकल इंटरफ़ेस हिंदी में है।
+- De gebruikersinterface voor fotocollages en montages is in het Nederlands.
+- Die Benutzeroberfläche für Fotocollagen und Montagen ist auf Deutsch.
+- Пользовательский интерфейс для фотоколлажей и фотомонтажа доступен на русском языке.
+- インターフェースは写真コラージュとモンタージュのための日本語版です。
+- Giao diện người dùng dành cho ghép ảnh và chỉnh sửa ảnh ghép bằng tiếng Việt.
+- Fotoğraf kolajları ve montajları için kullanıcı arayüzü Türkçedir.
+- 사진 콜라주 및 몽타주 사용자 인터페이스는 한국어로 제공됩니다.
+- ส่วนติดต่อผู้ใช้สำหรับการสร้างภาพตัดปะและภาพประกอบอยู่ในภาษาไทย
+- Interfejs użytkownika do tworzenia kolaży i fotomontaży jest w języku polskim.
+- Інтерфейс користувача для фотоколажів і фотомонтажу доступний українською мовою.
+- 照片拼贴与合成的用户界面提供简体中文版本。
+- A felhasználói felület fotókollázsok és montázsok készítéséhez magyar nyelvű.
+- Uživatelské rozhraní programu pro fotografické koláže a montáže je v češtině.
+- Корисничкиот интерфејс за фото-колажи и монтажа е на македонски јазик.
+- Korisnički interfejs za foto-kolaže i montaže je na srpskom jeziku.
+- Η διεπαφή χρήστη για τη δημιουργία φωτογραφικών κολάζ και μοντάζ είναι στα ελληνικά.
+- Uporabniški vmesnik za fotografske kolaže in montaže je v slovenščini.
+- Интерфейсът на програмата за фотоколажи и монтажи е на български.
+- Interfața utilizatorului pentru colaje și montaje foto este în limba română.
+- Қазақша фотоколлаждар мен монтаждарға арналған пайдаланушы интерфейсі.
+- Användargränssnittet för fotokollage och montage är på svenska.
+- 照片拼貼與合成的使用者介面提供繁體中文版本。
+- Brugergrænsefladen til foto-collager og montager er på dansk.
+- Valokuvakollaasien ja kuvakoosteiden käyttöliittymä on suomeksi.
+- Brukergrensesnittet for fotokollasjer og montasjer er på norsk.
+- ສ່ວນຕິດຕໍ່ກຣາຟິກສຳລັບການຈັດຮູບພາບເປັນຄອລາຈ ແລະການປະກອບຮູບພາບແມ່ນເປັນພາສາລາວ.
+- Používateľské rozhranie na tvorbu fotografických koláží a montáží je v slovenčine.
+- Nuotraukų koliažų ir montažų naudotojo sąsaja yra lietuvių kalba.
+- Fotokolāžu un montāžu lietotāja saskarne ir latviešu valodā.
+- Fotokollaažide ja montaažide kasutajaliides on eesti keeles.
+- La interfície gràfica per a collages i muntatges fotogràfics està en català.

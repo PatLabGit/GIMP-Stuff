@@ -2297,6 +2297,49 @@ def confirm_huge(result, dpi):
     return answer == Gtk.ResponseType.OK
 
 
+def size_file():
+    """A small file in GIMP's user folder that keeps the preview sizes."""
+    try:
+        folder = Gimp.directory()
+    except Exception:
+        folder = os.path.expanduser("~")
+    return os.path.join(folder, "collage-montage-windows.json")
+
+
+def preview_size(kind, dialog, default):
+    """The window size used last time ('collage' or 'sheet'), kept inside
+    the screen."""
+    try:
+        with open(size_file(), encoding="utf-8") as handle:
+            width, height = json.load(handle)[kind]
+        width, height = int(width), int(height)
+        if width < 240 or height < 200:
+            return default
+        screen = dialog.get_screen()
+        return (min(width, screen.get_width()),
+                min(height, screen.get_height() - 60))
+    except Exception:
+        return default
+
+
+def remember_preview_size(kind, dialog):
+    """Write the window size to the file when the preview is closed."""
+    def closing(window, _response):
+        try:
+            sizes = {}
+            try:
+                with open(size_file(), encoding="utf-8") as handle:
+                    sizes = json.load(handle)
+            except Exception:
+                pass
+            sizes[kind] = [int(n) for n in window.get_size()]
+            with open(size_file(), "w", encoding="utf-8") as handle:
+                json.dump(sizes, handle)
+        except Exception:
+            pass
+    dialog.connect("response", closing)
+
+
 def preview_dialog(pages, results, dpi, note=""):
     """Show the layout as rectangles. Returns 'build', 'back', 'shuffle'."""
     dialog = Gtk.Dialog(title=_("Collage preview"))
@@ -2314,8 +2357,11 @@ def preview_dialog(pages, results, dpi, note=""):
     area.set_size_request(240, 160)
     area.set_hexpand(True)
     area.set_vexpand(True)
-    dialog.set_default_size(int(first["width"] * start) + 40,
-                            int(first["height"] * start) + 200)
+    size = (int(first["width"] * start) + 40,
+            int(first["height"] * start) + 200)
+    size = preview_size("collage", dialog, size)
+    remember_preview_size("collage", dialog)
+    dialog.set_default_size(*size)
     colours = [(0.95, 0.77, 0.36), (0.49, 0.74, 0.55),
                (0.40, 0.62, 0.80), (0.62, 0.50, 0.74)]
     current = {"page": 0, "shapes": [], "result": first}
@@ -2534,6 +2580,11 @@ ROWS_COLLAGE = {
         ("layers", _("In layer order")),
         ("mixed", _("Mixed: pages look alike"))]),
 }
+ROWS_SHAPES = {
+    "empty-fill": (_("Empty part"), [("blur", _("Blurred photo")),
+                                     ("colour", _("Colour")),
+                                     ("gradient", _("Gradient"))]),
+}
 ROWS_SHEET = {
     "orientation": ROWS_COLLAGE["orientation"],
     "pages-mode": (_("Pages"), [("auto", _("Columns x rows per page")),
@@ -2579,6 +2630,31 @@ def fill_page(dialog, config, page_id, names, rows, custom, handlers):
             box.reorder_child(row, position)
             custom[name] = row
     return box
+
+
+def join_fill_row(dialog, config, row, colour_name):
+    """Put the colour button and a gradient shape list on a radio row,
+    right after its first button.  Returns (colour button, shape list)."""
+    try:
+        colour = dialog.get_widget(colour_name, GObject.TYPE_NONE)
+        if colour.get_parent() is not None:
+            colour.get_parent().remove(colour)
+        row.pack_start(colour, False, False, 0)
+        row.reorder_child(colour, 2)
+        colour.show()
+        combo = Gtk.ComboBoxText()
+        for nick, text in GRADIENT_LABELS:
+            combo.append(nick, text)
+        combo.set_active_id(config.get_property("gradient-shape"))
+        combo.connect("changed", lambda c: c.get_active_id() and
+                      config.set_property("gradient-shape",
+                                          c.get_active_id()))
+        combo.set_no_show_all(True)
+        row.pack_start(combo, False, False, 0)
+        row.reorder_child(combo, 2)
+        return colour, combo
+    except Exception:
+        return None, None
 
 
 def settings_dialog(procedure, config):
@@ -2632,27 +2708,12 @@ def settings_dialog(procedure, config):
         elif tab == "style":
             pages[tab] = fill_page(dialog, config, tab + "-page", names,
                                    ROWS_STYLE, custom, row_handlers)
-            try:               # the colour button joins the radio row
-                colour = dialog.get_widget("border-color", GObject.TYPE_NONE)
-                if colour.get_parent() is not None:
-                    colour.get_parent().remove(colour)
-                custom["border-fill"].pack_start(colour, False, False, 0)
-                custom["border-fill"].reorder_child(colour, 2)   # next to
-                colour.show()                                    # "Colour"
+            colour, combo = join_fill_row(dialog, config,
+                                          custom["border-fill"],
+                                          "border-color")
+            if colour is not None:
                 custom["border-color"] = colour
-                combo = Gtk.ComboBoxText()
-                for nick, text in GRADIENT_LABELS:
-                    combo.append(nick, text)
-                combo.set_active_id(config.get_property("gradient-shape"))
-                combo.connect("changed", lambda c: c.get_active_id() and
-                              config.set_property("gradient-shape",
-                                                  c.get_active_id()))
-                combo.set_no_show_all(True)
-                custom["border-fill"].pack_start(combo, False, False, 0)
-                custom["border-fill"].reorder_child(combo, 2)
                 custom["gradient-shape"] = combo
-            except Exception:
-                pass
         else:
             pages[tab] = dialog.fill_box(tab + "-page", names)
     shape_note = Gtk.Label()
@@ -3223,7 +3284,10 @@ def sheet_preview(plan, opt, names, config, note=""):
     box.set_spacing(8)
     width, height = plan["width"], plan["height"]
     start = min(520.0 / width, 440.0 / height)
-    dialog.set_default_size(int(width * start) + 40, int(height * start) + 140)
+    size = (int(width * start) + 40, int(height * start) + 140)
+    size = preview_size("sheet", dialog, size)
+    remember_preview_size("sheet", dialog)
+    dialog.set_default_size(*size)
     area = Gtk.DrawingArea()
     area.set_size_request(240, 160)
     area.set_hexpand(True)
@@ -3660,7 +3724,7 @@ def sp_boxes(sizes, spec, fit_for):
         if spec["fit"] == "whole":
             u, cx, cy = fit_for(aspect / ratio)
             bw = pw / u
-            info.update(u=u, cx=cx, cy=cy)
+            info.update(u=u, cx=cx, cy=cy, aspect=aspect)
         else:
             bw = min(float(pw), ph * ratio)
         bh = bw / ratio
@@ -3775,14 +3839,15 @@ def sp_tile(image, layer, spec, box, x, y):
             pw, ph = extra.get_width(), extra.get_height()
             cover(extra)
             sp_blur(extra, 0.04 * max(bw, bh))
-        elif spec["empty"] == "colour":
+        elif spec["empty"] in ("colour", "gradient"):
             extra = Gimp.Layer.new(image, "fill", bw, bh,
                                    Gimp.ImageType.RGBA_IMAGE, 100.0,
                                    Gimp.LayerMode.NORMAL)
             image.insert_layer(extra, layer.get_parent(),
                                image.get_item_position(layer) + 1)
-            Gimp.context_set_foreground(spec["colour"])
-            extra.edit_fill(Gimp.FillType.FOREGROUND)
+            fill_frame(extra, {"border_fill": spec["empty"],
+                               "gradient_shape": spec["gradient_shape"],
+                               "border_color": spec["colour"]}, bw, bh)
             extra.set_offsets(x, y)
         if extra is not None:
             layer = image.merge_down(layer,
@@ -3807,8 +3872,11 @@ def sp_tile(image, layer, spec, box, x, y):
     return layer
 
 
-def sp_custom(source, image, kind):
-    """A shape drawn by the user: cells for fitting, mask layer for cutting."""
+def sp_custom_grid(source, kind):
+    """The cells of a shape drawn by the user, without drawing anything.
+
+    Returns (cells, (x, y, width, height) of the shape in the image, the
+    shape's proportions)."""
     grid = read_shape(source, kind)
     gw, gh, cell = grid["gw"], grid["gh"], grid["cell"]
     rows = grid["rows"]
@@ -3825,16 +3893,22 @@ def sp_custom(source, image, kind):
             gx = min(gw - 1, x0 + int((i + 0.5) * (x1 - x0) / n))
             line[i] = 1 if grid["mask"][gy * gw + gx] > 127 else 0
         cells.append(line)
+    sx, sy = grid["ox"] + x0 * cell, grid["oy"] + y0 * cell
+    sw, sh = (x1 - x0) * cell, (y1 - y0) * cell
+    return cells, (sx, sy, sw, sh), sw / float(sh)
+
+
+def sp_custom_mask(source, image, kind, rect):
+    """A hidden layer in 'image' that holds the user's shape for cutting."""
     got = _mask_layer_from_source(source, image, kind)
     if got is None:
         raise LayoutError(_("The shape could not be read."))
     base, lx, ly = got
-    sx, sy = grid["ox"] + x0 * cell, grid["oy"] + y0 * cell
-    sw, sh = (x1 - x0) * cell, (y1 - y0) * cell
+    sx, sy, sw, sh = rect
     base.resize(max(1, int(sw)), max(1, int(sh)),
                 -int(sx - lx), -int(sy - ly))
     base.set_visible(False)
-    return cells, base, sw / float(sh)
+    return base
 
 
 def read_shape_options(config):
@@ -3848,7 +3922,196 @@ def read_shape_options(config):
         "hidden": "include-hidden", "interpolation": "interpolation"}
     spec = {key: config.get_property(prop) for key, prop in names.items()}
     spec["colour"] = config.get_property("empty-colour")
+    spec["gradient_shape"] = config.get_property("gradient-shape")
     return spec
+
+
+def shape_plan(sizes, offsets, full, spec, cells):
+    """Where every shaped photo goes. Plain arithmetic, nothing is drawn.
+
+    'sizes' and 'offsets' belong to the layers, 'full' is the image size."""
+    table = sp_sums(cells)
+    cache = {}
+
+    def fit_for(ratio):
+        key = round(ratio, 2)
+        if key not in cache:
+            cache[key] = sp_fit(table, ratio)
+        return cache[key]
+
+    boxes, biggest = sp_boxes(sizes, spec, fit_for)
+    plan = {"boxes": boxes, "biggest": biggest, "cells": cells,
+            "grew": False, "shift": (0, 0), "full": full, "rect": None}
+    if spec["output"] == "side":
+        spots, width, height = sp_shelves(boxes, spec["gap"])
+        plan.update(spots=spots, canvas=(width, height))
+        return plan
+    spots = [(int(lx + w / 2.0 - b["bw"] / 2.0),
+              int(ly + h / 2.0 - b["bh"] / 2.0))
+             for (w, h), (lx, ly), b in zip(sizes, offsets, boxes)]
+    # A selection cannot leave the canvas, so the canvas grows to hold
+    # every shaped photo (like Image > Fit Canvas to Layers).
+    full_w, full_h = full
+    x0 = min([0] + [sx for sx, sy in spots])
+    y0 = min([0] + [sy for sx, sy in spots])
+    x1 = max([full_w] + [sx + b["bw"] for (sx, sy), b in zip(spots, boxes)])
+    y1 = max([full_h] + [sy + b["bh"] for (sx, sy), b in zip(spots, boxes)])
+    canvas = (full_w, full_h)
+    if x0 < 0 or y0 < 0 or x1 > full_w or y1 > full_h:
+        canvas = (int(x1 - x0), int(y1 - y0))
+        spots = [(sx - x0, sy - y0) for sx, sy in spots]
+        plan.update(grew=True, shift=(x0, y0))
+    plan.update(spots=spots, canvas=canvas)
+    return plan
+
+
+def shape_setup(image, layers, spec):
+    """The shape and the place of every photo (nothing is drawn yet)."""
+    kind, rect = spec["kind"], None
+    if kind in SP_BUILT_IN:
+        spec["outline"] = sp_outline(kind, spec["points"], spec["rotation"],
+                                     spec["roundness"])
+        cells, ratio = sp_cells(spec["outline"]), None
+    else:
+        cells, rect, drawn = sp_custom_grid(image, kind)
+        ratio = drawn if spec["proportion"] == "drawn" else None
+    if spec["proportion"] in SP_RATIOS:
+        ratio = SP_RATIOS[spec["proportion"]]
+    spec["ratio"] = ratio
+    sizes = [(l.get_width(), l.get_height()) for l in layers]
+    offsets = [tuple(l.get_offsets()[1:]) for l in layers]
+    plan = shape_plan(sizes, offsets, (image.get_width(), image.get_height()),
+                      spec, cells)
+    plan["rect"] = rect
+    return plan
+
+
+COLOURS = [(0.95, 0.77, 0.36), (0.49, 0.74, 0.55),
+           (0.40, 0.62, 0.80), (0.62, 0.50, 0.74)]
+
+
+def shape_preview(plan, spec, note=""):
+    """The shaped photos as outlines on the finished canvas.
+
+    Returns 'build', 'back' or 'cancel'."""
+    width, height = plan["canvas"]
+    boxes, spots = plan["boxes"], plan["spots"]
+    dialog = Gtk.Dialog(title=_("Shape Photos preview"))
+    dialog.add_button(_("_Back to settings"), 1)
+    dialog.add_button(_("_Shape photos"), Gtk.ResponseType.OK)
+    box = dialog.get_content_area()
+    box.set_spacing(8)
+    start = min(800.0 / width, 400.0 / height)
+    size = (int(width * start) + 40, int(height * start) + 160)
+    size = preview_size("shapes", dialog, size)
+    remember_preview_size("shapes", dialog)
+    dialog.set_default_size(*size)
+    area = Gtk.DrawingArea()
+    area.set_size_request(240, 160)
+    area.set_hexpand(True)
+    area.set_vexpand(True)
+
+    outline = spec.get("outline")        # a built-in shape: its outline
+    runs = []                            # your own shape: rows of cells
+    if outline is None:
+        for j, row in enumerate(plan["cells"]):
+            i = 0
+            while i < len(row):
+                if row[i]:
+                    k = i
+                    while k < len(row) and row[k]:
+                        k += 1
+                    runs.append((j, i, k))
+                    i = k
+                else:
+                    i += 1
+    cell_count = len(plan["cells"])
+
+    def trace(cr, x, y, w, h):
+        if w < 4 or h < 4:
+            cr.rectangle(x, y, w, h)
+        elif outline is not None:
+            for k, (px, py) in enumerate(outline):
+                point = (x + (px + 1) * w / 2.0, y + (py + 1) * h / 2.0)
+                if k == 0:
+                    cr.move_to(*point)
+                else:
+                    cr.line_to(*point)
+            cr.close_path()
+        else:
+            for j, i0, i1 in runs:
+                cr.rectangle(x + i0 * w / cell_count,
+                             y + j * h / cell_count,
+                             (i1 - i0) * w / cell_count + 0.5,
+                             h / cell_count + 0.5)
+
+    def draw(widget, cr):
+        room_w, room_h = widget.get_allocated_width(), \
+            widget.get_allocated_height()
+        scale = min(room_w / float(width), room_h / float(height))
+        cr.translate((room_w - width * scale) / 2.0,
+                     (room_h - height * scale) / 2.0)
+        cr.set_source_rgb(1, 1, 1)
+        cr.rectangle(0, 0, width * scale, height * scale)
+        cr.fill()
+        if plan["grew"]:                 # where the old canvas was
+            full_w, full_h = plan["full"]
+            cr.set_source_rgb(0.55, 0.55, 0.55)
+            cr.set_dash([6, 4])
+            cr.set_line_width(1)
+            cr.rectangle(-plan["shift"][0] * scale, -plan["shift"][1] * scale,
+                         full_w * scale, full_h * scale)
+            cr.stroke()
+            cr.set_dash([])
+        for index, (info, (x, y)) in enumerate(zip(boxes, spots)):
+            bx, by = x * scale, y * scale
+            bw, bh = info["bw"] * scale, info["bh"] * scale
+            red, green, blue = COLOURS[index % len(COLOURS)]
+            cr.set_source_rgba(red, green, blue, 0.6)
+            trace(cr, bx, by, bw, bh)
+            if outline is not None:
+                cr.fill_preserve()
+                cr.set_source_rgba(0.2, 0.2, 0.2, 0.8)
+                cr.set_line_width(1)
+                cr.stroke()
+            else:
+                cr.fill()
+            if "u" in info and bw >= 6:  # the whole photo inside the shape
+                iw = info["u"] * bw
+                ih = iw / info["aspect"]
+                cr.set_source_rgba(1, 1, 1, 0.55)
+                cr.rectangle(bx + (info["cx"] + 1) * bw / 2.0 - iw / 2.0,
+                             by + (info["cy"] + 1) * bh / 2.0 - ih / 2.0,
+                             iw, ih)
+                cr.fill()
+        return False
+
+    lines = [_("%d shaped photos, result: %d x %d px") % (
+        len(boxes), width, height)]
+    if plan["grew"]:
+        lines.append(_("The canvas grows from %d x %d px to hold every "
+                       "shaped photo.") % tuple(plan["full"]))
+    if spec["output"] == "side":
+        memory = (width * height + sum(
+            b["bw"] * b["bh"] for b in boxes)) * 4 / 1024.0 ** 3
+        lines.append(_("Pixel memory at 8 bits: at least %.1f GB") % memory)
+    if plan["biggest"] > 1.01:
+        lines.append(_("Some photos were enlarged, up to %.0f%%, and may "
+                       "look soft. Choose a smaller tile size.") %
+                     (plan["biggest"] * 100))
+    if note:
+        lines.append(note)
+    label = Gtk.Label(label="\n".join(lines))
+    label.set_line_wrap(True)
+    area.connect("draw", draw)
+    box.pack_start(area, True, True, 0)
+    box.pack_start(label, False, False, 4)
+    dialog.show_all()
+    response = dialog.run()
+    dialog.destroy()
+    if response == Gtk.ResponseType.OK:
+        return "build"
+    return "back" if response == 1 else "cancel"
 
 
 def run_shapes(procedure, run_mode, image, drawables, config, data):
@@ -3859,20 +4122,42 @@ def run_shapes(procedure, run_mode, image, drawables, config, data):
     interactive = run_mode == Gimp.RunMode.INTERACTIVE
     if interactive:
         GimpUi.init(SHAPES_PROC)
-        if not shape_dialog(procedure, config):
-            return finish(Gimp.PDBStatusType.CANCEL)
-    spec = read_shape_options(config)
-    kind = spec["kind"]
-    custom = kind not in SP_BUILT_IN
-    layers = collect_layers(image.get_layers(), spec["hidden"])
-    if custom and kind == "layer":
-        top = shape_layer_of(image).get_id()
-        layers = [l for l in layers if l.get_id() != top]
-    if not layers:
-        return finish(Gimp.PDBStatusType.EXECUTION_ERROR,
-                      _("There are no photo layers to shape."))
+    ask = interactive
+    while True:
+        action = "build"
+        if ask:
+            action = shape_dialog(procedure, config)
+            if action is None:
+                return finish(Gimp.PDBStatusType.CANCEL)
+        spec = read_shape_options(config)
+        kind = spec["kind"]
+        custom = kind not in SP_BUILT_IN
+        try:
+            layers = collect_layers(image.get_layers(), spec["hidden"])
+            if custom and kind == "layer":
+                top = shape_layer_of(image).get_id()
+                layers = [l for l in layers if l.get_id() != top]
+            if not layers:
+                raise LayoutError(_("There are no photo layers to shape."))
+            plan = shape_setup(image, layers, spec)
+            if action == "preview":
+                answer = shape_preview(plan, spec, census_note(
+                    image, layers, custom and kind == "layer"))
+                if answer == "cancel":
+                    return finish(Gimp.PDBStatusType.CANCEL)
+                if answer == "back":
+                    ask = True
+                    continue
+            break
+        except LayoutError as problem:
+            if not interactive:
+                return finish(Gimp.PDBStatusType.EXECUTION_ERROR,
+                              str(problem))
+            Gimp.message(str(problem))
+            ask = True
     in_place = spec["output"] == "current"
     side = spec["output"] == "side"
+    boxes, spots, biggest = plan["boxes"], plan["spots"], plan["biggest"]
     Gimp.context_push()
     new_image, mask = None, None
     try:
@@ -3895,51 +4180,13 @@ def run_shapes(procedure, run_mode, image, drawables, config, data):
         Gimp.context_set_feather(False)
 
         if custom:
-            cells, mask, drawn = sp_custom(image, target, kind)
-            spec["ratio"] = drawn if spec["proportion"] == "drawn" else None
-        else:
-            spec["outline"] = sp_outline(kind, spec["points"],
-                                         spec["rotation"], spec["roundness"])
-            cells = sp_cells(spec["outline"])
-            spec["ratio"] = None
-        if spec["proportion"] in SP_RATIOS:
-            spec["ratio"] = SP_RATIOS[spec["proportion"]]
+            mask = sp_custom_mask(image, target, kind, plan["rect"])
         spec["mask"] = mask
-        table = sp_sums(cells)
-        cache = {}
-
-        def fit_for(ratio):
-            key = round(ratio, 2)
-            if key not in cache:
-                cache[key] = sp_fit(table, ratio)
-            return cache[key]
-
-        sizes = [(l.get_width(), l.get_height()) for l in layers]
-        boxes, biggest = sp_boxes(sizes, spec, fit_for)
-        if not side:
-            spots = []
-            for layer, box in zip(layers, boxes):
-                ok, lx, ly = layer.get_offsets()
-                spots.append((int(lx + layer.get_width() / 2.0 -
-                                  box["bw"] / 2.0),
-                              int(ly + layer.get_height() / 2.0 -
-                                  box["bh"] / 2.0)))
-        else:
-            spots, width, height = sp_shelves(boxes, spec["gap"])
-            target.resize(width, height, 0, 0)
-        if not side:
-            # A selection cannot leave the canvas, so the canvas grows to
-            # hold every shaped photo (like Image > Fit Canvas to Layers).
-            full_w, full_h = image.get_width(), image.get_height()
-            x0 = min([0] + [sx for sx, sy in spots])
-            y0 = min([0] + [sy for sx, sy in spots])
-            x1 = max([full_w] + [sx + b["bw"]
-                                 for (sx, sy), b in zip(spots, boxes)])
-            y1 = max([full_h] + [sy + b["bh"]
-                                 for (sx, sy), b in zip(spots, boxes)])
-            if x0 < 0 or y0 < 0 or x1 > full_w or y1 > full_h:
-                target.resize(int(x1 - x0), int(y1 - y0), int(-x0), int(-y0))
-                spots = [(sx - x0, sy - y0) for sx, sy in spots]
+        if side:
+            target.resize(plan["canvas"][0], plan["canvas"][1], 0, 0)
+        elif plan["grew"]:
+            target.resize(plan["canvas"][0], plan["canvas"][1],
+                          int(-plan["shift"][0]), int(-plan["shift"][1]))
         Gimp.progress_init(_("Shape Photos"))
         for i, (layer, box, spot) in enumerate(zip(layers, boxes, spots)):
             if not in_place:
@@ -3982,6 +4229,7 @@ SHAPE_TAB = [0]
 
 
 def shape_dialog(procedure, config):
+    """Returns None (cancel), 'build' or 'preview'."""
     dialog = GimpUi.ProcedureDialog.new(procedure, config, _("Shape Photos"))
     dialog.set_ok_label(_("_Shape photos"))
     dialog.set_size_request(560, -1)
@@ -3993,13 +4241,24 @@ def shape_dialog(procedure, config):
                                "shape-rotation", "shape-roundness",
                                "proportion"]),
         ("photos", _("Photos"), ["fit-mode", "crop-position", "empty-fill",
-                                 "empty-colour", "tile-size", "tile-pixels",
+                                 "tile-size", "tile-pixels",
                                  "tile-percent", "tile-gap",
                                  "interpolation", "include-hidden"]),
     )
+    custom, row_handlers = {}, []
     for tab, title, names in tabs:
         dialog.get_label(tab + "-title", title, False, False)
-        dialog.fill_box(tab + "-page", names)
+        if tab == "photos":
+            fill_page(dialog, config, tab + "-page", names, ROWS_SHAPES,
+                      custom, row_handlers)
+            colour, combo = join_fill_row(dialog, config,
+                                          custom["empty-fill"],
+                                          "empty-colour")
+            if colour is not None:
+                custom["empty-colour"] = colour
+                custom["gradient-shape"] = combo
+        else:
+            dialog.fill_box(tab + "-page", names)
     notebook = dialog.fill_notebook(
         "tabs", [tab + "-title" for tab, _, _ in tabs],
         [tab + "-page" for tab, _, _ in tabs])
@@ -4007,11 +4266,23 @@ def shape_dialog(procedure, config):
     if notebook is not None:
         notebook.set_current_page(SHAPE_TAB[0])
 
+    wants_preview = [False]
+
+    def ask_preview(_button):
+        wants_preview[0] = True
+        dialog.response(Gtk.ResponseType.OK)
+
+    button = Gtk.Button.new_with_mnemonic(_("_Preview"))
+    button.connect("clicked", ask_preview)
+    dialog.get_content_area().pack_start(button, False, False, 6)
+    button.show()
+
     def grey_out(*_args):
         kind = config.get_property("shape-kind")
         built = kind in SP_BUILT_IN
         fit = config.get_property("fit-mode")
         size = config.get_property("tile-size")
+        empty = config.get_property("empty-fill")
         useful = {
             "shape-points": kind in ("polygon", "star", "flower"),
             "shape-rotation": built and kind != "circle",
@@ -4019,28 +4290,37 @@ def shape_dialog(procedure, config):
                                         "hexagon", "polygon", "star"),
             "crop-position": fit == "fill",
             "empty-fill": fit == "whole",
-            "empty-colour": (fit == "whole" and
-                             config.get_property("empty-fill") == "colour"),
+            "empty-colour": fit == "whole" and empty == "colour",
+            "gradient-shape": fit == "whole" and empty == "gradient",
             "tile-pixels": size == "pixels",
             "tile-percent": size == "percent",
             "tile-gap": config.get_property("output") == "side",
         }
         for name, ok in useful.items():
-            widget = dialog.get_widget(name, GObject.TYPE_NONE)
+            widget = custom.get(name) or dialog.get_widget(
+                name, GObject.TYPE_NONE)
             if widget:
                 widget.set_sensitive(ok)
+        for name, shown in (("empty-colour", empty != "gradient"),
+                            ("gradient-shape", empty == "gradient")):
+            widget = custom.get(name)           # same spot, one at a time
+            if widget is not None:
+                widget.set_visible(shown)
 
     grey_out()
-    handlers = [config.connect("notify::" + n, grey_out)
-                for n in ("shape-kind", "fit-mode", "tile-size",
-                          "empty-fill", "output")]
+    handlers = list(row_handlers)
+    handlers += [config.connect("notify::" + n, grey_out)
+                 for n in ("shape-kind", "fit-mode", "tile-size",
+                           "empty-fill", "output")]
     accepted = dialog.run()
     if notebook is not None:
         SHAPE_TAB[0] = notebook.get_current_page()
     for handler in handlers:
         config.disconnect(handler)
     dialog.destroy()
-    return bool(accepted)
+    if not accepted:
+        return None
+    return "preview" if wants_preview[0] else "build"
 
 
 def make_shapes_procedure(plugin, name):
@@ -4107,10 +4387,14 @@ def make_shapes_procedure(plugin, name):
         _("Which part of the photo is kept when it has to be cropped"))
     choice("empty-fill", _("The empty part of the shape"), [
         ("blur", _("A blurred, enlarged copy of the photo")),
-        ("colour", _("A colour"))], "blur",
+        ("colour", _("A colour")),
+        ("gradient", _("Active gradient"))], "blur",
         _("A layer is always a rectangle, so the part of the shape the photo "
           "does not cover is filled"))
     Gegl.init(None)
+    choice("gradient-shape", _("Gradient shape"), GRADIENT_LABELS, "linear",
+           _("Shape of the gradient used for the empty part. The colours "
+             "come from GIMP's active gradient"))
     proc.add_color_argument("empty-colour", _("Colour"), "", True,
                             Gegl.Color.new("white"), rw)
     choice("tile-size", _("Size of the shaped photos"), [
