@@ -18,7 +18,8 @@ Actual versions of the add-ons/scripts are for GIMP 3.2+.
 
 - **[Guides Grid](./guides-grid-gimp3/)**: GIMP guides and grid utility (my favorite, should be in GIMP by default, so useful).
 - **[Export All Images As](./pxl-export-all-images-as-gimp-3.2/)**: Export ALL opened images at once! Especially useful after a slice, and 100s opened images.
-- **[Combine-Overlay Background](pxl-combine-overlay-bg):** Four tools that combine the **bottom layer** of your image (the background) with each of the other layers. They are particularly useful for creating animation frames that share the same background, or preparing layers for effects such as G'MIC 3D Lathing.
+- **[Combine-Overlay Background](./pxl-combine-overlay-bg):** Four tools that combine the **bottom layer** of your image (the background) with each of the other layers. They are particularly useful for creating animation frames that share the same background, or preparing layers for effects such as G'MIC 3D Lathing.
+- **[Select Multiple Path Nodes at Once](./move-path-nodes):** No more Shift+Click on each and every single path nodes, make a selection with the free select tool, then launch Move Path Nodes...
 ### 🖼️ Collage Montage
 
 > Turn your image layers into photo collages. Automatically arrange, resize and balance photos into different layouts and shapes, with plenty of control over the final composition.
