@@ -1885,7 +1885,21 @@ def stamp_spots(left, top, width, height, radius, outer):
     return spots
 
 
-def stamp_holes(image, frame, left, top, width, height, k, level, outer=0):
+def stamp_polygon_spots(points, radius):
+    """Centres of the holes along a polygon, one on every corner."""
+    pitch = 3.0 * radius
+    spots = []
+    for i, (x1, y1) in enumerate(points):
+        x2, y2 = points[(i + 1) % len(points)]
+        count = max(1, int(round(math.hypot(x2 - x1, y2 - y1) / pitch)))
+        for j in range(count):
+            t = j / float(count)
+            spots.append((x1 + (x2 - x1) * t, y1 + (y2 - y1) * t))
+    return spots
+
+
+def stamp_holes(image, frame, left, top, width, height, k, level, outer=0,
+                polygon=None):
     """Postage stamp perforation: half round holes along the outer edge.
 
     Low levels give big, few holes; high levels small, many. The size follows
@@ -1896,7 +1910,11 @@ def stamp_holes(image, frame, left, top, width, height, k, level, outer=0):
     Gimp.context_set_antialias(True)
     Gimp.context_set_feather(False)
     first = True
-    for x, y in stamp_spots(left, top, width, height, radius, outer):
+    if polygon:                          # a diamond: along its outline
+        spots = stamp_polygon_spots(polygon, radius)
+    else:
+        spots = stamp_spots(left, top, width, height, radius, outer)
+    for x, y in spots:
         image.select_ellipse(
             Gimp.ChannelOps.REPLACE if first else Gimp.ChannelOps.ADD,
             x - radius, y - radius, 2 * radius, 2 * radius)
@@ -1941,6 +1959,12 @@ def add_border(image, layer, style, left, top, tile_w, tile_h, in_w, in_h,
         except Exception:
             done = False
         Gimp.Selection.none(image)
+        if done and outline and style.get("stamp", 0) > 0:
+            try:
+                stamp_holes(image, frame, left, top, tile_w, tile_h, k,
+                            style["stamp"], 0, outline)
+            except Exception:
+                Gimp.Selection.none(image)
     if not done:
         if blank:
             fill_frame(frame, style, tile_w, tile_h)
@@ -3876,14 +3900,23 @@ def sp_custom_grid(source, kind):
     """The cells of a shape drawn by the user, without drawing anything.
 
     Returns (cells, (x, y, width, height) of the shape in the image, the
-    shape's proportions)."""
+    shape's proportions, the smooth picture (width, height, bytes) that
+    the preview draws)."""
     grid = read_shape(source, kind)
     gw, gh, cell = grid["gw"], grid["gh"], grid["cell"]
-    rows = grid["rows"]
-    filled = [i for i, r in enumerate(rows) if r]
-    y0, y1 = filled[0], filled[-1] + 1
-    x0 = min(r[0][0] for r in rows if r)
-    x1 = max(r[-1][1] for r in rows if r)
+    soft = grid["mask"]
+    # The box reaches as far as the faint, soft edge of the shape (not only
+    # its solid part), otherwise the cut would end in a flat line there.
+    faint = bytes(1 if v >= 3 else 0 for v in range(256))
+    spans = []
+    for r in range(gh):
+        line = bytes(soft[r * gw:(r + 1) * gw]).translate(faint)
+        first = line.find(b"\x01")
+        if first >= 0:
+            spans.append((r, first, line.rfind(b"\x01") + 1))
+    y0, y1 = max(0, spans[0][0] - 1), min(gh, spans[-1][0] + 2)
+    x0 = max(0, min(sp[1] for sp in spans) - 1)
+    x1 = min(gw, max(sp[2] for sp in spans) + 1)
     n = SP_GRID
     cells = []
     for j in range(n):
@@ -3895,7 +3928,9 @@ def sp_custom_grid(source, kind):
         cells.append(line)
     sx, sy = grid["ox"] + x0 * cell, grid["oy"] + y0 * cell
     sw, sh = (x1 - x0) * cell, (y1 - y0) * cell
-    return cells, (sx, sy, sw, sh), sw / float(sh)
+    picture = (x1 - x0, y1 - y0, b"".join(
+        bytes(soft[r * gw + x0:r * gw + x1]) for r in range(y0, y1)))
+    return cells, (sx, sy, sw, sh), sw / float(sh), picture
 
 
 def sp_custom_mask(source, image, kind, rect):
@@ -3941,7 +3976,8 @@ def shape_plan(sizes, offsets, full, spec, cells):
 
     boxes, biggest = sp_boxes(sizes, spec, fit_for)
     plan = {"boxes": boxes, "biggest": biggest, "cells": cells,
-            "grew": False, "shift": (0, 0), "full": full, "rect": None}
+            "grew": False, "shift": (0, 0), "full": full, "rect": None,
+            "picture": None}
     if spec["output"] == "side":
         spots, width, height = sp_shelves(boxes, spec["gap"])
         plan.update(spots=spots, canvas=(width, height))
@@ -3967,13 +4003,13 @@ def shape_plan(sizes, offsets, full, spec, cells):
 
 def shape_setup(image, layers, spec):
     """The shape and the place of every photo (nothing is drawn yet)."""
-    kind, rect = spec["kind"], None
+    kind, rect, picture = spec["kind"], None, None
     if kind in SP_BUILT_IN:
         spec["outline"] = sp_outline(kind, spec["points"], spec["rotation"],
                                      spec["roundness"])
         cells, ratio = sp_cells(spec["outline"]), None
     else:
-        cells, rect, drawn = sp_custom_grid(image, kind)
+        cells, rect, drawn, picture = sp_custom_grid(image, kind)
         ratio = drawn if spec["proportion"] == "drawn" else None
     if spec["proportion"] in SP_RATIOS:
         ratio = SP_RATIOS[spec["proportion"]]
@@ -3982,7 +4018,7 @@ def shape_setup(image, layers, spec):
     offsets = [tuple(l.get_offsets()[1:]) for l in layers]
     plan = shape_plan(sizes, offsets, (image.get_width(), image.get_height()),
                       spec, cells)
-    plan["rect"] = rect
+    plan["rect"], plan["picture"] = rect, picture
     return plan
 
 
@@ -4026,6 +4062,24 @@ def shape_preview(plan, spec, note=""):
                 else:
                     i += 1
     cell_count = len(plan["cells"])
+    pattern, kept, picture = None, [], plan["picture"]
+    if picture is not None:              # your own shape: the smooth picture
+        try:
+            import cairo
+            pw, ph, data = picture
+            stride = cairo.ImageSurface.format_stride_for_width(
+                cairo.FORMAT_A8, pw)
+            buffer = bytearray(stride * ph)
+            for row in range(ph):
+                buffer[row * stride:row * stride + pw] = \
+                    data[row * pw:(row + 1) * pw]
+            surface = cairo.ImageSurface.create_for_data(
+                buffer, cairo.FORMAT_A8, pw, ph, stride)
+            pattern = cairo.SurfacePattern(surface)
+            pattern.set_filter(cairo.FILTER_BEST)
+            kept = [buffer, surface]     # must stay alive while drawing
+        except Exception:
+            pattern = None               # the blocky cells are used
 
     def trace(cr, x, y, w, h):
         if w < 4 or h < 4:
@@ -4068,14 +4122,21 @@ def shape_preview(plan, spec, note=""):
             bw, bh = info["bw"] * scale, info["bh"] * scale
             red, green, blue = COLOURS[index % len(COLOURS)]
             cr.set_source_rgba(red, green, blue, 0.6)
-            trace(cr, bx, by, bw, bh)
-            if outline is not None:
-                cr.fill_preserve()
-                cr.set_source_rgba(0.2, 0.2, 0.2, 0.8)
-                cr.set_line_width(1)
-                cr.stroke()
+            if pattern is not None and bw >= 4 and bh >= 4:
+                cr.save()                # your own shape, smooth edges
+                cr.translate(bx, by)
+                cr.scale(bw / float(picture[0]), bh / float(picture[1]))
+                cr.mask(pattern)
+                cr.restore()
             else:
-                cr.fill()
+                trace(cr, bx, by, bw, bh)
+                if outline is not None:
+                    cr.fill_preserve()
+                    cr.set_source_rgba(0.2, 0.2, 0.2, 0.8)
+                    cr.set_line_width(1)
+                    cr.stroke()
+                else:
+                    cr.fill()
             if "u" in info and bw >= 6:  # the whole photo inside the shape
                 iw = info["u"] * bw
                 ih = iw / info["aspect"]
