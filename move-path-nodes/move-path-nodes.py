@@ -36,8 +36,7 @@
 # for any damage, data loss, unexpected behaviour, or other consequences
 # resulting from its use. Use it entirely at your own risk.
 #
-
-"""Move Path Nodes: move the path nodes inside the selection as one group (GIMP 3.2)."""
+"""Move Path Nodes: move or delete the path nodes inside the selection (GIMP 3.2)."""
 import math
 import sys
 
@@ -77,21 +76,25 @@ def find_nodes(image, saved):
     return found
 
 
-def write_paths(saved, nodes, dx, dy):
-    """Rebuild the paths from the originals, shifting the chosen nodes."""
+def write_paths(saved, nodes, dx=0, dy=0, delete=False):
+    """Rebuild the paths from the originals, moving or deleting the chosen nodes."""
     for p, (path, strokes) in enumerate(saved):
         if not any(n[0] == p for n in nodes):
             continue
         for stroke_id in path.get_strokes():
             path.remove_stroke(stroke_id)
         for s, (kind, points, closed) in enumerate(strokes):
-            new = list(points)
-            for i in range(0, len(new), 6):
+            new = []
+            for i in range(0, len(points), 6):
+                node = points[i:i + 6]
                 if (p, s, i) in nodes:
-                    for j in range(i, i + 6, 2):
-                        new[j] += dx
-                        new[j + 1] += dy
-            path.stroke_new_from_points(kind, new, closed)
+                    if delete:
+                        continue
+                    node = [v + (dy if j % 2 else dx)
+                            for j, v in enumerate(node)]
+                new += node
+            if new:  # a stroke with no nodes left disappears
+                path.stroke_new_from_points(kind, new, closed)
     Gimp.displays_flush()
 
 
@@ -119,7 +122,7 @@ class Wheel(Gtk.DrawingArea):
     def draw_wheel(self, _widget, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
         cx, cy, r = w / 2, h / 2, min(w, h) / 2 - 4
-        c = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        c = self.get_style_context().get_color(self.get_state_flags())  # greys out too
         cr.set_source_rgba(c.red, c.green, c.blue, 1)
         cr.set_line_width(2)
         cr.arc(cx, cy, r, 0, 2 * math.pi)
@@ -159,23 +162,33 @@ def ask(image, saved, nodes, config):
 
     grid.attach(Gtk.Label(label='%d node(s) selected' % len(nodes),
                           xalign=0), 0, 0, 2, 1)
+    scales = []
     for row, (label, adj) in enumerate((('Angle', angle),
                                         ('Distance (px)', distance)), 1):
         scale = GimpUi.SpinScale.new(adj, label, 2)
         scale.set_size_request(300, -1)
         if adj is distance:
             scale.set_scale_limits(0, 500)  # type a number to go further
+        scales.append(scale)
         grid.attach(scale, 0, row, 1, 1)
-    grid.attach(Wheel(angle), 1, 1, 1, 2)
+    wheel = Wheel(angle)
+    grid.attach(wheel, 1, 1, 1, 2)
+    movers = scales + [wheel]
+    delete = Gtk.CheckButton(label='Delete selected nodes')  # off each time
+    grid.attach(delete, 0, 3, 2, 1)
     preview = Gtk.CheckButton(label='Preview', active=True)
-    grid.attach(preview, 0, 3, 2, 1)
+    grid.attach(preview, 0, 4, 2, 1)
 
     pending = [0]
 
     def redraw():
         pending[0] = 0
-        d = distance.get_value() if preview.get_active() else 0
-        write_paths(saved, nodes, *offset(angle.get_value(), d))
+        if preview.get_active():
+            write_paths(saved, nodes,
+                        *offset(angle.get_value(), distance.get_value()),
+                        delete=delete.get_active())
+        else:
+            write_paths(saved, nodes)  # show the originals
         return False
 
     def changed(*_):
@@ -185,6 +198,10 @@ def ask(image, saved, nodes, config):
     angle.connect('value-changed', changed)
     distance.connect('value-changed', changed)
     preview.connect('toggled', changed)
+    delete.connect('toggled', changed)
+    # Angle and distance do nothing when deleting, so grey them out
+    delete.connect('toggled', lambda *_: [w.set_sensitive(
+        not delete.get_active()) for w in movers])
 
     image.undo_freeze()  # previews must not fill the undo history
     shown = [(path, path.get_visible()) for path, _ in saved]
@@ -197,7 +214,7 @@ def ask(image, saved, nodes, config):
     finally:
         if pending[0]:
             GLib.source_remove(pending[0])
-        write_paths(saved, nodes, 0, 0)  # put the originals back
+        write_paths(saved, nodes)  # put the originals back
         for path, visible in shown:
             path.set_visible(visible)
         image.undo_thaw()
@@ -205,6 +222,7 @@ def ask(image, saved, nodes, config):
     if ok:
         config.set_property('angle', angle.get_value())
         config.set_property('distance', distance.get_value())
+        config.set_property('delete', delete.get_active())
     dialog.destroy()
     return ok
 
@@ -232,7 +250,8 @@ def run(procedure, run_mode, image, drawables, config, data):
 
     image.undo_group_start()
     write_paths(saved, nodes, *offset(config.get_property('angle'),
-                                      config.get_property('distance')))
+                                      config.get_property('distance')),
+                delete=config.get_property('delete'))
     image.undo_group_end()
     Gimp.displays_flush()
     return procedure.new_return_values(Gimp.PDBStatusType.SUCCESS, None)
@@ -254,14 +273,16 @@ class MovePathNodes(Gimp.PlugIn):
                                   Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
         proc.set_menu_label('Move Path Nodes...')
         proc.add_menu_path('<Image>/Tools')
-        proc.set_documentation('Move the path nodes inside the selection',
-                               'Moves them together by an angle and a distance.',
+        proc.set_documentation('Move or delete the path nodes inside the selection',
+                               'Moves them together by an angle and a distance, or deletes them.',
                                name)
         proc.set_attribution('Patrice Laborda (PixLab)', 'Patrice Laborda (PixLab)', '2026/12/27')
         proc.add_double_argument('angle', 'Angle', 'Direction in degrees',
                                  0, 360, 0, GObject.ParamFlags.READWRITE)
         proc.add_double_argument('distance', 'Distance', 'Distance in pixels',
                                  0, 5000, 10, GObject.ParamFlags.READWRITE)
+        proc.add_boolean_argument('delete', 'Delete', 'Delete the nodes',
+                                  False, GObject.ParamFlags.READWRITE)
         return proc
 
 
