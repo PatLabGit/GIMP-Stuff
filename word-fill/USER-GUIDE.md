@@ -26,7 +26,7 @@ Copy the `word-fill` folder into your GIMP plug-ins folder. GIMP shows its locat
 ## 2. Your first collage
 
 1. Open or create an image.
-2. Choose **Filters → Decor → Word Fill…**
+2. Choose **Filters → Render → Word Fill…**
 3. Type a few words, one per line.
 4. Press **Preview**.
 5. Press **Create layer** when you like the result.
