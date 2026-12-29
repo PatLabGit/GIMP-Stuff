@@ -62,6 +62,12 @@ They're actually where I started this whole update process, use **calendars all-
 - **Middle Layer:** The back face of the coin.
 - **Bottom Layer:** The pattern used for the coin's outer edge.
 
+### 🔠 Word Fill
+
+> Word Fill is a GIMP plug-in that fills an image, or a selected shape, with your words in different sizes, directions and colors. The result is one new layer.
+
+- **[Word Fill](./word-fill):** Create word clouds, typography collages and word art in GIMP. Arrange words and expressions into creative compositions with customizable sizes, colours, orientations, multilingual text, and randomized layouts.
+
 ## ✅ Compatibility
 
 Tools are developed or updated for GIMP 3. Compatibility requirements and installation instructions are provided in their respective project folders.
