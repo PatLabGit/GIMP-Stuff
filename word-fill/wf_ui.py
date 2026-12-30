@@ -59,6 +59,8 @@ def _translations():
         pass
     for name in names:
         name = name.split(".")[0]
+        if name.startswith("French"):
+            name = "fr"
         for code in (name, name.split("_")[0]):
             if code.startswith("en"):
                 return {}

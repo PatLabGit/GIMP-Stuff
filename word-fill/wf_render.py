@@ -5,10 +5,12 @@ import random
 import cairo
 import gi
 gi.require_version("Pango", "1.0")
-gi.require_version("PangoCairo", "1.0")
-from gi.repository import Pango, PangoCairo
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Pango
 
 from wf_pack import Shape, pack, rows_from_alpha
+
+# Text is drawn through GTK, because GIMP for Windows has no "PangoCairo" module.
 
 
 class Renderer:
@@ -18,14 +20,18 @@ class Renderer:
         self.missing = set()
         self.wrap = (0, 0)
         self.wrap_below = 0
-        self._scratch = cairo.Context(cairo.ImageSurface(cairo.FORMAT_A8, 1, 1))
+        self._masks = {}
+        self._label = Gtk.Label()
+        style = Gtk.CssProvider()
+        style.load_from_data(b"label { color: #000000; text-shadow: none; }")
+        self._style = self._label.get_style_context()
+        self._style.add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
-    def _layout(self, context, word, size, angle=0):
-        layout = PangoCairo.create_layout(context)
+    def _layout(self, word, size, angle=0):
+        layout = self._label.create_pango_layout(word)
         description = Pango.FontDescription.from_string(self.font)
         description.set_absolute_size(size * Pango.SCALE)
         layout.set_font_description(description)
-        layout.set_text(word, -1)
         # A small line that is still wider than the image gets wrapped.
         limit = self.wrap[1 if angle else 0]
         if limit and size <= self.wrap_below and layout.get_pixel_size()[0] > limit:
@@ -33,31 +39,33 @@ class Renderer:
             layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         return layout
 
+    def _mask(self, word, size, angle, info):
+        """The word as an 8-bit image: the same pixels for packing and painting."""
+        key = (word, size, angle, info, self.wrap_below)
+        if key not in self._masks:
+            w, h, ink_x, ink_y, ink_w, ink_h = info
+            surface = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
+            context = cairo.Context(surface)
+            context.translate(w / 2, h / 2)
+            context.rotate(math.radians(angle))
+            context.translate(-ink_w / 2 - ink_x, -ink_h / 2 - ink_y)
+            Gtk.render_layout(self._style, context, 0, 0, self._layout(word, size, angle))
+            surface.flush()
+            self._masks[key] = surface
+        return self._masks[key]
+
     def shape(self, word, size, angle, gap):
-        layout = self._layout(self._scratch, word, size, angle)
+        layout = self._layout(word, size, angle)
         if layout.get_unknown_glyphs_count():
             self.missing.add(word)
         ink, _ = layout.get_pixel_extents()
         w, h = max(1, ink.width + 2), max(1, ink.height + 2)
         if angle:
             w, h = h, w
-        surface = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
-        context = cairo.Context(surface)
         info = (w, h, ink.x, ink.y, ink.width, ink.height)
-        self._draw(context, word, size, angle, 0, 0, info)
-        surface.flush()
+        surface = self._mask(word, size, angle, info)
         rows = rows_from_alpha(surface.get_data(), w, h, surface.get_stride(), self.cell)
         return Shape(rows, (w + self.cell - 1) // self.cell, gap), info
-
-    def _draw(self, context, word, size, angle, x, y, info):
-        w, h, ink_x, ink_y, ink_w, ink_h = info
-        context.save()
-        context.translate(x + w / 2, y + h / 2)
-        context.rotate(math.radians(angle))
-        context.translate(-ink_w / 2 - ink_x, -ink_h / 2 - ink_y)
-        context.move_to(0, 0)
-        PangoCairo.show_layout(context, self._layout(context, word, size, angle))
-        context.restore()
 
     def build(self, words, width, height, **options):
         self.wrap = (int(width * 0.9), int(height * 0.9))
@@ -79,7 +87,7 @@ class Renderer:
         pick = random.Random(seed)
         for word, size, angle, x, y, info in placements:
             context.set_source_rgb(*pick.choice(colors))
-            self._draw(context, word, size, angle, x, y, info)
+            context.mask_surface(self._mask(word, size, angle, info), x, y)
 
     def write_png(self, placements, width, height, path, colors=((0, 0, 0),),
                   background=None, offset=(0, 0), seed=1):

@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-#
-# Word Fill for GIMP 3.2+
-# Copyright (C) 2026 Patrice Laborda (PixLab)
-#
-# Download at https://github.com/PatLabGit/GIMP-Stuff
-# 
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-# GNU General Public License for more details.
 """Word Fill for GIMP 3.2+. Copyright (C) 2026 Patrice Laborda (PixLab). GPL-3.0-or-later."""
 import os
 import sys
@@ -60,10 +44,10 @@ class WordFill(Gimp.PlugIn):
         procedure = Gimp.ImageProcedure.new(self, name, Gimp.PDBProcType.PLUGIN, self.run, None)
         procedure.set_image_types("*")
         procedure.set_menu_label("Word Fill…")
-        procedure.add_menu_path("<Image>/Filters/Render/")
+        procedure.add_menu_path("<Image>/Filters/Decor/")
         procedure.set_documentation(t("Fill the image with words"),
                                     t("Fill the image with words"), name)
-        procedure.set_attribution("Patrice Laborda (PixLab)", "Patrice Laborda (PixLab)", "2026/12/29")
+        procedure.set_attribution("Patrice Laborda (PixLab)", "Patrice Laborda (PixLab)", "2026")
         return procedure
 
     def run(self, procedure, run_mode, image, drawables, config, data):
