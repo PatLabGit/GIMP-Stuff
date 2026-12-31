@@ -13,6 +13,7 @@
 ; found it there http://chiselapp.com/user/saulgoode/repository/script-fu/wiki?name=sg-combine-bg
 
 ; 2026/12/11 > Ported to GIMP 3.2 by PixLab (Patrice Laborda)
+; Dowload for GIMP 3 > https://github.com/PatLabGit/GIMP-Stuff
 ; - Updated to the GIMP 3 procedures: gimp-item-get-visible,
 ;   gimp-item-set-visible, gimp-item-get-name, gimp-item-set-name,
 ;   gimp-image-get-item-position, gimp-image-insert-layer.
@@ -77,9 +78,9 @@
 (script-fu-register "script-fu-sg-anim-combine-background"
   "_Combine background merged"
   "Combine each layer of the image with a copy of the background layer"
-  "Saul Goode"
-  "Saul Goode"
-  "4/22/2007"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Updated 2026/12/11"
   "*"
   SF-IMAGE    "Image"    0
   )
@@ -135,9 +136,9 @@
 (script-fu-register "script-fu-sg-anim-combine-background-non-merged"
   "_Combine background non merged"
   "Combine each layer of the image with a copy of the background layer but do not merge them"
-  "Saul Goode"
-  "Saul Goode"
-  "4/22/2007"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Updated 2026/12/11"
   "*"
   SF-IMAGE    "Image"    0
   )
@@ -192,9 +193,9 @@
 (script-fu-register "script-fu-sg-anim-overlay-background"
   "_Overlay background merged"
   "Overlay each layer of the image with a copy of the background layer"
-  "Saul Goode"
-  "Saul Goode"
-  "4/22/2007"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Updated 2026/12/11"
   "*"
   SF-IMAGE    "Image"    0
   )
@@ -247,9 +248,9 @@
 (script-fu-register "script-fu-sg-anim-overlay-background-non-merged"
   "_Overlay background non merged"
   "Overlay each layer of the image with a copy of the background layer but will not merge it, usefull for G'MIC 3D lathing"
-  "Saul Goode"
-  "Saul Goode"
-  "4/22/2007"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Saul Goode, PixLab (Patrice Laborda)"
+  "Updated 2026/12/11"
   "*"
   SF-IMAGE    "Image"    0
   )
