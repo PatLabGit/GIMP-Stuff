@@ -1,8 +1,9 @@
 ; Luigi Chiesa 2008.  No copyright.  Public Domain.
 ; Add a grid of guides
 ; 2012 R. Antonishen - modified to allow creating a grid of guides based of the active layer rather than the image canvas
-; download http://gimpchat.com/viewtopic.php?f=11&t=19515#p266574
-; Fixed for GIMP 3.2 by Patrice Laborda / PixLab 2026
+; download for GIMP 2.10 http://gimpchat.com/viewtopic.php?f=11&t=19515#p266574
+; Fixed for GIMP 3.2 by Patrice Laborda (PixLab) 2026
+; Download for GIMP 3 https://github.com/PatLabGit/GIMP-Stuff
 
 (define (script-fu-grid-guides InImage InSource InHGrid InVGrid InMode InBorder)
   (gimp-image-undo-group-start InImage)
@@ -47,9 +48,9 @@
   "script-fu-grid-guides"
   "Grid with Guides..."
    "Add a grid of guides by specifying either the number of guides or the guide spacing"
-  "Luigi Chiesa and Rob Antonishen"
+  "Luigi Chiesa, Rob Antonishen, and Patrice Laborda"
   "Public Domain"
-  "November 2009"
+  "Updated 2026 by Patrice Laborda (PixLab)"
   "*"
     SF-IMAGE      "Image"   0
 	SF-OPTION       "Based on" '("Image Canvas" "Active Layer")	
