@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 #
 # Word Fill for GIMP 3.2+
-# Copyright (C) 2026 Patrice Laborda (PixLab)
+# Copyright (C) 2026 Patrice Laborda (PixLab) 
 #
 # Download at https://github.com/PatLabGit/GIMP-Stuff
 # 
