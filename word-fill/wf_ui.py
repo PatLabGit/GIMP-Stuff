@@ -1,6 +1,7 @@
 """The Word Fill window. It does not import GIMP, so it can be tested alone."""
 import json
 import locale
+import math
 import os
 import random
 
@@ -16,7 +17,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 PALETTES = {
     "Black": "#080808",
-    "One color": "",
     "Ocean": "#0b3954 #087e8b #1d6fa5 #5aa9c9",
     "Sunset": "#6a0d4f #c0392b #e67e22 #d4a017",
     "Forest": "#1e3d14 #3f7d20 #8a6d1d #5c3b1e",
@@ -37,6 +37,20 @@ PALETTES = {
     "Pastel": "#ffadad #ffd6a5 #fdffb6 #caffbf #a0c4ff #bdb2ff",
     "Neon": "#39ff14 #ff10f0 #00f5ff #fff01f #ff5e00",
     "Gold": "#8c6a1c #b8922e #d4af37 #e9cf72 #f7e7a9",
+}
+
+FILLS = {
+    "builtin": "Word Fill palette",
+    "one": "One color",
+    "palette": "GIMP palette",
+    "gradient": "GIMP gradient",
+    "pattern": "GIMP pattern",
+}
+
+DIRECTIONS = {
+    "both": "Both",
+    "down": "Top to bottom",
+    "up": "Bottom to top",
 }
 
 BACKGROUNDS = {
@@ -92,11 +106,15 @@ def rgb(spec):
 class WordFillWindow:
     """run() returns True when the user presses Create."""
 
-    def __init__(self, width, height, settings_path, selection=None):
+    def __init__(self, width, height, settings_path, selection=None, resources=None):
         # selection: (x, y, width, height, function(cell) -> blocked bit rows) or None
         self.image_size = (width, height)
         self.selection = selection
         self.settings_path = settings_path
+        # resources: names(kind) and load(kind, name) for GIMP palettes and co.
+        self.resources = resources
+        self.cache = {}
+        self.errors = {}
         self.result = None
         self.result_key = None
         self.busy = False
@@ -170,31 +188,65 @@ class WordFillWindow:
         self._slider(layout, 3, "Big words", "big", 5, 0, 20)
         self._slider(layout, 4, "Minimum gap (px)", "gap", 2, 0, 50)
         self._slider(layout, 5, "Vertical words (%)", "vertical", 50, 0, 100)
-        self._slider(layout, 6, "Seed", "seed", random.randrange(1, 100000), 1, 99999)
+        self._slider(layout, 6, "Small favourites (%)", "share", 5, 0, 100)
+        self._slider(layout, 7, "Seed", "seed", random.randrange(1, 100000), 1, 99999)
+        self._slider(layout, 9, "Angle (°)", "tilt", 0, -90, 90)
+        self.direction = Gtk.ComboBoxText()
+        for key, label in DIRECTIONS.items():
+            self.direction.append(key, t(label))
+        self.direction.set_active_id("both")
+        layout.attach(Gtk.Label(label=t("Vertical reading"), xalign=0), 0, 8, 1, 1)
+        layout.attach(self.direction, 1, 8, 2, 1)
+        self.dial = Gtk.DrawingArea(halign=Gtk.Align.CENTER)
+        self.dial.set_size_request(90, 90)
+        self.dial.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON1_MOTION_MASK
+                             | Gdk.EventMask.SCROLL_MASK)
+        self.dial.connect("draw", self._draw_dial)
+        self.dial.connect("button-press-event", self._turn_dial)
+        self.dial.connect("motion-notify-event", self._turn_dial)
+        self.dial.connect("scroll-event", self._scroll_dial)
+        self.numbers["tilt"].connect("value-changed", lambda *_: self.dial.queue_draw())
+        layout.attach(self.dial, 1, 10, 1, 1)
         self.toggles["selection"] = Gtk.CheckButton(label=t("Fill the current selection"),
                                                     active=self.selection is not None)
         self.toggles["selection"].set_sensitive(self.selection is not None)
-        layout.attach(self.toggles["selection"], 0, 7, 3, 1)
+        layout.attach(self.toggles["selection"], 0, 11, 3, 1)
 
         style = Gtk.Grid(row_spacing=8, column_spacing=8, border_width=8)
         self.controls.append_page(style, Gtk.Label(label=t("Style")))
         self.font = Gtk.FontButton(show_size=False, use_font=True)
         self.font.set_font("Sans Bold 14")
+        self.fill = Gtk.ComboBoxText()
+        for key, label in FILLS.items():
+            if self.resources or key in ("builtin", "one"):
+                self.fill.append(key, t(label))
+        self.fill.set_active_id("builtin")
         self.palette = self._swatch_list(PALETTES, "Black")
         self.color = Gtk.ColorButton()
         self.color.set_rgba(Gdk.RGBA(0.1, 0.2, 0.5, 1))
-        for row, (label, widget) in enumerate((("Font", self.font), ("Colors", self.palette),
-                                               ("One color", self.color),
-                                               ("Background", None),
-                                               ("Custom", None))):
-            style.attach(Gtk.Label(label=t(label), xalign=0), 0, row, 1, 1)
+        rows = [("Font", self.font), ("Fill words with", self.fill),
+                ("Word Fill palette", self.palette), ("One color", self.color)]
+        self.fill_widgets = {"builtin": self.palette, "one": self.color}
+        if self.resources:
+            for kind in ("palette", "gradient", "pattern"):
+                self.fill_widgets[kind] = self._resource_list(kind)
+                rows.append((FILLS[kind], self.fill_widgets[kind]))
+        if self.resources:
+            self.toggles["turn"] = Gtk.CheckButton(label=t("Turn the pattern with each word"),
+                                                   active=True)
+            self.toggles["turn"].connect("toggled", lambda *_: self.area.queue_draw())
+            rows.append(("", self.toggles["turn"]))
+        rows += [("Background", None), ("Custom", None)]
+        for row, (label, widget) in enumerate(rows):
+            style.attach(Gtk.Label(label=t(label) if label else "", xalign=0), 0, row, 1, 1)
             if widget:
                 style.attach(widget, 1, row, 1, 1)
+        back = len(rows) - 2
         self.background = self._swatch_list(BACKGROUNDS, "Transparent")
         self.background_custom = Gtk.ColorButton()
         self.background_custom.set_rgba(Gdk.RGBA(0.9, 0.93, 0.98, 1))
-        style.attach(self.background, 1, 3, 1, 1)
-        style.attach(self.background_custom, 1, 4, 1, 1)
+        style.attach(self.background, 1, back, 1, 1)
+        style.attach(self.background_custom, 1, back + 1, 1, 1)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         outer.pack_start(right, True, True, 0)
@@ -211,8 +263,13 @@ class WordFillWindow:
         row.pack_start(self.progress, True, True, 0)
         row.pack_start(self.stop_button, False, False, 0)
         right.pack_start(row, False, False, 0)
-        for widget in (self.palette, self.background):
+        self.fill.connect("changed", self._fill_changed)
+        self._fill_changed()
+        for widget in [self.background, self.palette]:
             widget.connect("changed", lambda *_: self.area.queue_draw())
+        for kind, widget in self.fill_widgets.items():
+            if kind not in ("builtin", "one"):
+                widget.connect("changed", self._fill_changed)
         for widget in (self.color, self.background_custom):
             widget.connect("color-set", lambda *_: self.area.queue_draw())
         self.dialog.connect("delete-event", self._on_close)
@@ -237,6 +294,136 @@ class WordFillWindow:
         combo.set_active_id(active)
         return combo
 
+    # -------------------------------------------------- GIMP resources, dial
+    def _fill_changed(self, *_args):
+        for kind, widget in self.fill_widgets.items():
+            widget.set_sensitive(kind == self.fill.get_active_id())
+        if "turn" in self.toggles:
+            self.toggles["turn"].set_sensitive(self.fill.get_active_id() == "pattern")
+        if hasattr(self, "area"):
+            problem = self.fill_problem()
+            if problem:
+                self.status.set_text(problem)
+            self.area.queue_draw()
+
+    def _resource(self, kind, name):
+        key = (kind, name)
+        if key not in self.cache:
+            try:
+                self.cache[key] = self.resources.load(kind, name)
+            except Exception as error:  # one bad resource must not close the window
+                print("Word Fill: %s %r: %s" % (kind, name, error))
+                self.cache[key] = None
+                self.errors[key] = str(error)
+        return self.cache[key]
+
+    def _thumbnail(self, kind, data):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 96, 16)
+        context = cairo.Context(surface)
+        if kind == "pattern":
+            source = cairo.SurfacePattern(data)
+            source.set_extend(cairo.EXTEND_REPEAT)
+            context.set_source(source)
+            context.paint()
+        elif kind == "gradient":
+            gradient = cairo.LinearGradient(0, 0, 96, 0)
+            for index, color in enumerate(data):
+                gradient.add_color_stop_rgba(index / (len(data) - 1), *color)
+            context.set_source(gradient)
+            context.paint()
+        else:
+            colors = data[:24]
+            for index, color in enumerate(colors):
+                context.set_source_rgb(*color)
+                context.rectangle(index * 96 / len(colors), 0, 96 / len(colors) + 1, 16)
+                context.fill()
+        return Gdk.pixbuf_get_from_surface(surface, 0, 0, 96, 16)
+
+    def _resource_list(self, kind):
+        """A drop-down of GIMP resources; the thumbnails load while the window is idle."""
+        store = Gtk.ListStore(str, str, GdkPixbuf.Pixbuf)
+        for name in self.resources.names(kind):
+            store.append([name, name, None])
+        combo = Gtk.ComboBox(model=store, id_column=0)
+        picture, text = Gtk.CellRendererPixbuf(), Gtk.CellRendererText()
+        picture.set_fixed_size(100, 18)
+        combo.pack_start(picture, False)
+        combo.add_attribute(picture, "pixbuf", 2)
+        combo.pack_start(text, True)
+        combo.add_attribute(text, "text", 1)
+        combo.set_active(0)
+        waiting = list(range(len(store)))
+
+        def load_next():
+            if not waiting or self.closed:
+                return False
+            row = store[waiting.pop(0)]
+            data = self._resource(kind, row[0])
+            if data:
+                row[2] = self._thumbnail(kind, data)
+            return True
+
+        GLib.idle_add(load_next, priority=GLib.PRIORITY_LOW)
+        return combo
+
+    def fill_problem(self):
+        """A sentence for the status line if the chosen GIMP fill failed, else ""."""
+        mode = self.fill.get_active_id()
+        if mode not in ("palette", "gradient", "pattern"):
+            return ""
+        name = self.fill_widgets[mode].get_active_id()
+        if self._resource(mode, name):
+            return ""
+        return t("This fill could not be loaded.") + " " + self.errors.get((mode, name), "")
+
+    def style(self):
+        """What Renderer.paint needs to colour the words."""
+        mode = self.fill.get_active_id() or "builtin"
+        if mode == "one":
+            c = self.color.get_rgba()
+            return ("colors", [(c.red, c.green, c.blue)])
+        if mode in ("palette", "gradient", "pattern"):
+            data = self._resource(mode, self.fill_widgets[mode].get_active_id())
+            if data:
+                if mode == "pattern":
+                    return (mode, data, self.toggles["turn"].get_active())
+                return ("colors" if mode == "palette" else mode, data)
+        name = self.palette.get_active_id() or "Black"
+        return ("colors", [rgb(spec) for spec in PALETTES[name].split()])
+
+    def _draw_dial(self, widget, context):
+        a = widget.get_allocation()
+        cx, cy = a.width / 2, a.height / 2
+        radius = min(cx, cy) - 3
+        ink = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        context.set_source_rgba(ink.red, ink.green, ink.blue, 0.4)
+        context.set_line_width(2)
+        context.arc(cx, cy, radius, 0, 2 * math.pi)
+        context.stroke()
+        angle = math.radians(self.numbers["tilt"].get_value())
+        context.set_source_rgb(ink.red, ink.green, ink.blue)
+        context.move_to(cx, cy)
+        context.line_to(cx + radius * math.cos(angle), cy + radius * math.sin(angle))
+        context.stroke()
+        context.arc(cx + radius * math.cos(angle), cy + radius * math.sin(angle), 5, 0, 2 * math.pi)
+        context.fill()
+        return False
+
+    def _turn_dial(self, widget, event):
+        a = widget.get_allocation()
+        angle = math.degrees(math.atan2(event.y - a.height / 2, event.x - a.width / 2))
+        if abs(angle) > 90:  # the left half mirrors onto the right
+            angle = angle - 180 if angle > 0 else angle + 180
+        self.numbers["tilt"].set_value(round(angle))
+        return True
+
+    def _scroll_dial(self, _widget, event):
+        up = event.direction == Gdk.ScrollDirection.UP
+        if up or event.direction == Gdk.ScrollDirection.DOWN:
+            adjustment = self.numbers["tilt"]
+            adjustment.set_value(adjustment.get_value() + (-5 if up else 5))
+        return True
+
     # -------------------------------------------------------------- settings
     def _text(self):
         buffer = self.view.get_buffer()
@@ -252,7 +439,15 @@ class WordFillWindow:
         self.view.get_buffer().set_text(str(saved.get("text", "")))
         self.favourites.set_text(str(saved.get("favourites", "")))
         self.font.set_font(str(saved.get("font", "Sans Bold 14")))
-        self.palette.set_active_id(saved.get("palette", "Black"))
+        if saved.get("palette") in PALETTES:
+            self.palette.set_active_id(saved["palette"])
+        # Older settings listed "One color" among the palettes.
+        self.fill.set_active_id(
+            saved.get("fill", "one" if saved.get("palette") == "One color" else "builtin"))
+        self.direction.set_active_id(saved.get("direction", "both"))
+        for kind, combo in self.fill_widgets.items():
+            if kind not in ("builtin", "one") and saved.get("gimp_" + kind):
+                combo.set_active_id(saved["gimp_" + kind])
         color = Gdk.RGBA()
         if color.parse(str(saved.get("color", ""))):
             self.color.set_rgba(color)
@@ -273,7 +468,10 @@ class WordFillWindow:
                 "font": self.font.get_font(), "palette": self.palette.get_active_id(),
                 "color": self.color.get_rgba().to_string(),
                 "background": self.background.get_active_id(),
-                "background_color": self.background_custom.get_rgba().to_string()}
+                "background_color": self.background_custom.get_rgba().to_string(),
+                "fill": self.fill.get_active_id(), "direction": self.direction.get_active_id()}
+        data.update({"gimp_" + k: w.get_active_id() for k, w in self.fill_widgets.items()
+                     if k not in ("builtin", "one")})
         data.update({k: w.get_active() for k, w in self.toggles.items() if k != "selection"})
         data.update({k: int(a.get_value()) for k, a in self.numbers.items() if k != "seed"})
         try:
@@ -305,13 +503,6 @@ class WordFillWindow:
         self.cancel_requested = self.closed = True
         return self.busy  # while packing, close once the loop has stopped
 
-    def colors(self):
-        name = self.palette.get_active_id() or "Black"
-        if name == "One color":
-            c = self.color.get_rgba()
-            return [(c.red, c.green, c.blue)]
-        return [rgb(spec) for spec in PALETTES[name].split()]
-
     def background_color(self):
         """(r, g, b), or None for a transparent layer."""
         name = self.background.get_active_id() or "Transparent"
@@ -323,6 +514,7 @@ class WordFillWindow:
     def _layout_key(self):
         """Everything that changes where words go."""
         return (self._text(), self.favourites.get_text(), self.font.get_font(),
+                self.direction.get_active_id(),
                 tuple(int(a.get_value()) for a in self.numbers.values()),
                 tuple(self.toggles[k].get_active() for k in ("split", "repeat", "selection")))
 
@@ -367,6 +559,8 @@ class WordFillWindow:
                 density=number["density"], max_size=number["biggest"],
                 min_size=number["smallest"], big_count=number["big"], gap=number["gap"],
                 vertical=number["vertical"] / 100, seed=number["seed"],
+                fav_share=number["share"] / 100, tilt=number["tilt"],
+                direction=self.direction.get_active_id() or "both",
                 repeat=self.toggles["repeat"].get_active())
         except Cancelled:
             self.status.set_text(t("Stopped."))
@@ -382,6 +576,8 @@ class WordFillWindow:
             notes.append(t("{count} entries didn't fit.").format(count=len(unplaced)))
         if renderer.missing:
             notes.append(t("Some characters can't be displayed."))
+        if self.fill_problem():
+            notes.append(self.fill_problem())
         self.status.set_text(" ".join(notes))
         self.area.queue_draw()
         return True
@@ -400,7 +596,7 @@ class WordFillWindow:
         if self.result:
             context.translate(*self.result["offset"])
             self.result["renderer"].paint(context, self.result["placements"],
-                                          self.colors(), self.result["seed"])
+                                          self.style(), self.result["seed"])
         return False
 
     def run(self):

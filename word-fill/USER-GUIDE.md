@@ -21,12 +21,14 @@ You need GIMP 3.2 or newer.
 
 ### Other systems
 
-Copy the `word-fill` folder into your GIMP plug-ins folder. GIMP shows its location under **Preferences → Folders → Plug-ins**. Word Fill has not been tested on Windows or macOS.
+**Windows:** copy the `word-fill` folder into `%APPDATA%\GIMP\3.2\plug-ins\` and restart GIMP. No `chmod` is needed.
+
+**macOS:** copy the folder into your GIMP plug-ins folder, shown under **Preferences → Folders → Plug-ins**. Word Fill has not been tested on macOS.
 
 ## 2. Your first collage
 
 1. Open or create an image.
-2. Choose **Filters → Render → Word Fill…**
+2. Choose **Filters → Decor → Word Fill…**
 3. Type a few words, one per line.
 4. Press **Preview**.
 5. Press **Create layer** when you like the result.
@@ -41,7 +43,7 @@ Favourites are your big words. Separate them with commas:
 Janie, PixLab
 ```
 
-You do not need to repeat them in the word list. Their direction, horizontal or vertical, is chosen by chance.
+You do not need to repeat them in the word list. Their direction is chosen by chance. **Small favourites (%)** on the Layout tab sets how often they also appear among the smaller words.
 
 ### Word list
 
@@ -87,8 +89,15 @@ Each setting has a slider and a box for an exact value.
 | Big words | How many large words are placed. Each favourite gets at least one. |
 | Minimum gap (px) | Space between words. |
 | Vertical words (%) | 0 is all horizontal. 50 is an even mix. |
+| Small favourites (%) | 0: favourites appear only as big words. 100: they are preferred for the small words too. |
 | Seed | A number that fixes the arrangement. |
+| Vertical reading | Top to bottom, Bottom to top, or Both. Choose one so all upright words read the same way. |
+| Angle (°) | Tilts the whole text, from -90 to 90. Use the slider, drag the dial, or scroll over the dial. |
 | Fill the current selection | Places words only inside your selection. |
+
+Words are never mirrored or upside down. When a tilt would turn the second direction upside down, it is flipped, so **Top to bottom** and **Bottom to top** are exact only at angle 0. For a single direction, set **Vertical words** to 0 and pick any angle.
+
+If you have no other words than favourites, they fill the whole picture.
 
 If some entries do not fit, Word Fill tries again with smaller sizes. The sizes you set are therefore targets.
 
@@ -101,7 +110,12 @@ If some entries do not fit, Word Fill tries again with smaller sizes. The sizes 
 ## 5. Style tab
 
 - **Font:** choose the family and style. The size comes from the Layout tab.
-- **Colors:** pick a palette, or **One color** and then choose it below.
+- **Fill words with:** choose what colors the words, then pick it in the matching list:
+  - **Word Fill palette:** the built-in color sets.
+  - **One color:** any color.
+  - **GIMP palette:** each word takes one color of the palette.
+  - **GIMP gradient:** the gradient runs across every word, from its first letter to its last.
+  - **GIMP pattern:** the pattern is tiled inside the words. With **Turn the pattern with each word** on, it rotates with the word. Off, one continuous pattern runs behind all the words.
 - **Background:** Transparent, White, Cream, Navy, Black or Custom. Use a dark background for Neon, Pastel, Gold and Candy.
 
 Color and background changes show in the preview immediately. In the preview, a transparent background appears light grey.

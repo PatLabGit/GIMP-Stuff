@@ -5,7 +5,7 @@ Fills an image, or the current selection, with your words.
 ## Install (Linux)
 1. Copy the `word-fill` folder into `~/.config/GIMP/3.2/plug-ins/`.
 2. `chmod +x ~/.config/GIMP/3.2/plug-ins/word-fill/word-fill.py`
-3. Restart GIMP, then use Filters > Render > Word Fill.
+3. Restart GIMP, then use Filters > Decor > Word Fill.
 
 ## Use
 - **Favourites** are the big words, separated by commas. **Big words** sets how many are placed.

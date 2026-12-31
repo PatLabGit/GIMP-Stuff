@@ -120,7 +120,8 @@ class Board:
 def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
          min_size=12, big_count=5, density=80, gap=2, vertical=0.4,
          repeat=True, progress=None,
-         favourites=(), blocked=None):
+         favourites=(), blocked=None, fav_share=0.05, tilt=0,
+         direction="both"):
     """Place words. Returns (placements, unplaced_words).
 
     make_shape(word, size, angle, gap_cells) returns (Shape, draw_info).
@@ -148,7 +149,7 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
     favourites = [w for w in favourites if w]
     weights = dict(words)
     for word in favourites:
-        weights[word] = 4
+        weights.setdefault(word, 1)
     if len(weights) > 1:  # lone letters fit every gap, so ask for fewer of them
         for word in weights:
             if len(word) == 1 and word not in favourites:
@@ -161,7 +162,7 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
 
     def try_place(word, size, angle):
         if len(word) == 1:
-            angle = 0  # a lone "I" on its side reads as a dash
+            angle = tilt  # a lone "I" on its side reads as a dash
         key = (word, size, angle)
         if key in failed:
             return False
@@ -181,7 +182,7 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
         x, y = max(options, key=distance)
         before = board.used
         board.add(shape, x, y)
-        ink[angle != 0] += board.used - before
+        ink[angle != tilt] += board.used - before
         centres[word].append((x + shape.width / 2, y + shape.height / 2))
         counts[word] += 1
         placements.append((word, size, angle, x * cell, y * cell, info))
@@ -189,17 +190,36 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
             progress(min(0.99, board.used / (0.45 * free_cells)))
         return True
 
+    def readable(angle):   # never upside down
+        return angle - 180 if angle > 90 else angle + 180 if angle < -90 else angle
+
+    turned = []  # the second direction(s): a quarter turn from the main one
+    if direction in ("both", "down"):
+        turned.append(readable(tilt + 90))
+    if direction in ("both", "up"):
+        turned.append(readable(tilt - 90))
+
     def angles(word=None):
         if word in favourites or sum(ink) == 0:  # favourites: pure chance
             upright = rng.random() < vertical
         else:                                    # others: balance the picture
             upright = ink[1] < vertical * sum(ink)
-        first = rng.choice((90, -90)) if upright and vertical > 0 else 0
-        rest = [a for a in (0, 90, -90) if a != first and (vertical > 0 or a == 0)]
+        first = rng.choice(turned) if upright and vertical > 0 else tilt
+        rest = [a for a in [tilt] + turned if a != first and (vertical > 0 or a == tilt)]
         return [first] + rest
 
+    def ranked(group):
+        return sorted(group, key=lambda w: ((counts[w] + 1) / weights[w], rng.random()))
+
     def next_words():
-        return sorted(counts, key=lambda w: ((counts[w] + 1) / weights[w], rng.random()))
+        """Small words come from the list; favourites only for their chosen share."""
+        others = [w for w in counts if w not in favourites]
+        chosen = [w for w in counts if w in favourites]
+        if not others:
+            return ranked(chosen)
+        if chosen and rng.random() < fav_share:
+            return ranked(chosen) + ranked(others)
+        return ranked(others)
 
     def place_one(size):
         for word in next_words():

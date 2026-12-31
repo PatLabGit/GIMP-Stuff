@@ -61,5 +61,18 @@
   "Candy": "Bonbons",
   "Pastel": "Pastel",
   "Neon": "Néon",
-  "Gold": "Or"
+  "Gold": "Or",
+  "Small favourites (%)": "Petits favoris (%)",
+  "Angle (°)": "Angle (°)",
+  "Vertical reading": "Lecture verticale",
+  "Both": "Les deux",
+  "Top to bottom": "De haut en bas",
+  "Bottom to top": "De bas en haut",
+  "Fill words with": "Remplir les mots avec",
+  "Word Fill palette": "Palette Word Fill",
+  "GIMP palette": "Palette GIMP",
+  "GIMP gradient": "Dégradé GIMP",
+  "GIMP pattern": "Motif GIMP",
+  "This fill could not be loaded.": "Ce remplissage n'a pas pu être chargé.",
+  "Turn the pattern with each word": "Tourner le motif avec chaque mot"
 }
