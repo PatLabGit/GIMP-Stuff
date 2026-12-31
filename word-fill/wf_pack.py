@@ -121,10 +121,11 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
          min_size=12, big_count=5, density=80, gap=2, vertical=0.4,
          repeat=True, progress=None,
          favourites=(), blocked=None, fav_share=0.05, tilt=0,
-         direction="both"):
+         direction="both",
+         font_count=1, random_fonts=False, favourite_font=False):
     """Place words. Returns (placements, unplaced_words).
 
-    make_shape(word, size, angle, gap_cells) returns (Shape, draw_info).
+    make_shape(word, size, angle, gap_cells, font) returns (Shape, draw_info).
     A placement is (word, size, angle, x_px, y_px, draw_info).
     """
     rng = random.Random(seed)
@@ -160,14 +161,22 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
     ink = [0, 0]  # horizontal, vertical
     centres = {word: [] for word, _ in words}
 
+    # Fonts use their own random numbers, so one font gives the same layout as before.
+    font_rng = random.Random(seed + 1)
+    order = [word for word, _ in words]
+    font_rng.shuffle(order)
+    font_of = {word: number % font_count for number, word in enumerate(order)}
+    if favourite_font:
+        font_of.update({word: -1 for word in favourites})
+
     def try_place(word, size, angle):
         if len(word) == 1:
             angle = tilt  # a lone "I" on its side reads as a dash
-        key = (word, size, angle)
+        key = (word, size, angle, font_of[word])
         if key in failed:
             return False
         if key not in shapes:
-            shapes[key] = make_shape(word, size, angle, gap_cells)
+            shapes[key] = make_shape(word, size, angle, gap_cells, font_of[word])
         shape, info = shapes[key]
         options = board.find(shape, rng, samples=6 if centres[word] else 1)
         if not options:
@@ -185,6 +194,8 @@ def pack(words, width, height, make_shape, *, cell=2, seed=1, max_size=110,
         ink[angle != tilt] += board.used - before
         centres[word].append((x + shape.width / 2, y + shape.height / 2))
         counts[word] += 1
+        if random_fonts and font_of[word] >= 0:
+            font_of[word] = font_rng.randrange(font_count)  # for its next copy
         placements.append((word, size, angle, x * cell, y * cell, info))
         if progress:
             progress(min(0.99, board.used / (0.45 * free_cells)))

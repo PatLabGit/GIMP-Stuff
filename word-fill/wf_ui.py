@@ -214,8 +214,29 @@ class WordFillWindow:
 
         style = Gtk.Grid(row_spacing=8, column_spacing=8, border_width=8)
         self.controls.append_page(style, Gtk.Label(label=t("Style")))
-        self.font = Gtk.FontButton(show_size=False, use_font=True)
-        self.font.set_font("Sans Bold 14")
+        fonts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=8)
+        self.controls.insert_page(fonts, Gtk.Label(label=t("Fonts")), 2)
+        fonts.pack_start(Gtk.Label(label=t("Main font"), xalign=0), False, False, 0)
+        self.font = self._font_button("Sans Bold 14")
+        fonts.pack_start(self.font, False, False, 0)
+        fonts.pack_start(Gtk.Label(label=t("More fonts"), xalign=0), False, False, 0)
+        self.extra_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        fonts.pack_start(self.extra_box, False, False, 0)
+        self.extra_fonts = []
+        self.add_font_button = Gtk.Button(label=t("Add font"))
+        self.add_font_button.connect("clicked", lambda *_: self._add_font("Serif Bold 14"))
+        fonts.pack_start(self.add_font_button, False, False, 0)
+        self.font_mix = Gtk.ComboBoxText()
+        self.font_mix.append("word", t("Same font for each word"))
+        self.font_mix.append("random", t("Random font for every copy"))
+        self.font_mix.set_active_id("word")
+        fonts.pack_start(self.font_mix, False, False, 0)
+        self.toggles_fav = Gtk.CheckButton(label=t("Own font for favourites"))
+        fonts.pack_start(self.toggles_fav, False, False, 0)
+        self.fav_font = self._font_button("Serif Bold 14")
+        self.fav_font.set_sensitive(False)
+        self.toggles_fav.connect("toggled", lambda w: self.fav_font.set_sensitive(w.get_active()))
+        fonts.pack_start(self.fav_font, False, False, 0)
         self.fill = Gtk.ComboBoxText()
         for key, label in FILLS.items():
             if self.resources or key in ("builtin", "one"):
@@ -224,7 +245,7 @@ class WordFillWindow:
         self.palette = self._swatch_list(PALETTES, "Black")
         self.color = Gtk.ColorButton()
         self.color.set_rgba(Gdk.RGBA(0.1, 0.2, 0.5, 1))
-        rows = [("Font", self.font), ("Fill words with", self.fill),
+        rows = [("Fill words with", self.fill),
                 ("Word Fill palette", self.palette), ("One color", self.color)]
         self.fill_widgets = {"builtin": self.palette, "one": self.color}
         if self.resources:
@@ -293,6 +314,40 @@ class WordFillWindow:
         combo.add_attribute(text, "text", 1)
         combo.set_active_id(active)
         return combo
+
+    # ----------------------------------------------------------------- fonts
+    MAX_EXTRA_FONTS = 4
+
+    def _font_button(self, font):
+        button = Gtk.FontButton(show_size=False, use_font=True)
+        button.set_font(font)
+        return button
+
+    def _add_font(self, font):
+        if len(self.extra_fonts) >= self.MAX_EXTRA_FONTS:
+            return
+        row = Gtk.Box(spacing=4)
+        button = self._font_button(font)
+        row.pack_start(button, True, True, 0)
+        remove = Gtk.Button(label="−")
+        remove.set_tooltip_text(t("Remove this font"))
+        remove.connect("clicked", self._remove_font, row, button)
+        row.pack_start(remove, False, False, 0)
+        self.extra_box.pack_start(row, False, False, 0)
+        self.extra_fonts.append(button)
+        self.add_font_button.set_sensitive(len(self.extra_fonts) < self.MAX_EXTRA_FONTS)
+        row.show_all()
+
+    def _remove_font(self, _button, row, font_button):
+        self.extra_fonts.remove(font_button)
+        row.destroy()
+        self.add_font_button.set_sensitive(True)
+
+    def _font_settings(self):
+        return {"extra_fonts": [b.get_font() for b in self.extra_fonts],
+                "font_mix": self.font_mix.get_active_id(),
+                "fav_font_on": self.toggles_fav.get_active(),
+                "fav_font": self.fav_font.get_font()}
 
     # -------------------------------------------------- GIMP resources, dial
     def _fill_changed(self, *_args):
@@ -438,6 +493,12 @@ class WordFillWindow:
             return
         self.view.get_buffer().set_text(str(saved.get("text", "")))
         self.favourites.set_text(str(saved.get("favourites", "")))
+        extra = saved.get("extra_fonts")
+        for font in extra if isinstance(extra, list) else []:
+            self._add_font(str(font))
+        self.font_mix.set_active_id(saved.get("font_mix", "word"))
+        self.toggles_fav.set_active(saved.get("fav_font_on") is True)
+        self.fav_font.set_font(str(saved.get("fav_font", "Serif Bold 14")))
         self.font.set_font(str(saved.get("font", "Sans Bold 14")))
         if saved.get("palette") in PALETTES:
             self.palette.set_active_id(saved["palette"])
@@ -470,6 +531,7 @@ class WordFillWindow:
                 "background": self.background.get_active_id(),
                 "background_color": self.background_custom.get_rgba().to_string(),
                 "fill": self.fill.get_active_id(), "direction": self.direction.get_active_id()}
+        data.update(self._font_settings())
         data.update({"gimp_" + k: w.get_active_id() for k, w in self.fill_widgets.items()
                      if k not in ("builtin", "one")})
         data.update({k: w.get_active() for k, w in self.toggles.items() if k != "selection"})
@@ -514,7 +576,7 @@ class WordFillWindow:
     def _layout_key(self):
         """Everything that changes where words go."""
         return (self._text(), self.favourites.get_text(), self.font.get_font(),
-                self.direction.get_active_id(),
+                self.direction.get_active_id(), str(self._font_settings()),
                 tuple(int(a.get_value()) for a in self.numbers.values()),
                 tuple(self.toggles[k].get_active() for k in ("split", "repeat", "selection")))
 
@@ -546,7 +608,9 @@ class WordFillWindow:
             x, y, width, height, mask = self.selection
         area = width * height
         cell = 1 if area < 500000 else 2 if area < 4000000 else 4 if area < 16000000 else 8
-        renderer = Renderer(self.font.get_font(), cell)
+        fonts = self._font_settings()
+        renderer = Renderer(self.font.get_font(), cell, fonts["extra_fonts"],
+                            fonts["fav_font"] if fonts["fav_font_on"] else None)
         number = {k: int(a.get_value()) for k, a in self.numbers.items()}
         self.cancel_requested = False
         self._busy(True)
@@ -561,7 +625,8 @@ class WordFillWindow:
                 vertical=number["vertical"] / 100, seed=number["seed"],
                 fav_share=number["share"] / 100, tilt=number["tilt"],
                 direction=self.direction.get_active_id() or "both",
-                repeat=self.toggles["repeat"].get_active())
+                repeat=self.toggles["repeat"].get_active(),
+                random_fonts=fonts["font_mix"] == "random")
         except Cancelled:
             self.status.set_text(t("Stopped."))
             return False

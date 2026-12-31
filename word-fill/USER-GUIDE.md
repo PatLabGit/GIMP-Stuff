@@ -109,7 +109,6 @@ If some entries do not fit, Word Fill tries again with smaller sizes. The sizes 
 
 ## 5. Style tab
 
-- **Font:** choose the family and style. The size comes from the Layout tab.
 - **Fill words with:** choose what colors the words, then pick it in the matching list:
   - **Word Fill palette:** the built-in color sets.
   - **One color:** any color.
@@ -119,6 +118,16 @@ If some entries do not fit, Word Fill tries again with smaller sizes. The sizes 
 - **Background:** Transparent, White, Cream, Navy, Black or Custom. Use a dark background for Neon, Pastel, Gold and Candy.
 
 Color and background changes show in the preview immediately. In the preview, a transparent background appears light grey.
+
+## Fonts tab
+
+- **Main font:** family and style. Sizes come from the Layout tab.
+- **Add font:** up to four more fonts. Press **−** to remove one.
+- **Same font for each word:** every copy of a word looks the same.
+- **Random font for every copy:** copies of a word can differ.
+- **Own font for favourites:** favourites use this font only.
+
+After changing fonts, press **Preview** again.
 
 ## 6. Buttons
 

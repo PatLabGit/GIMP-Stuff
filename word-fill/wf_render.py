@@ -31,8 +31,9 @@ def pattern_surface(rgba, width, height):
 
 
 class Renderer:
-    def __init__(self, font="Sans Bold", cell=2):
-        self.font = font
+    def __init__(self, font="Sans Bold", cell=2, extra_fonts=(), favourite_font=None):
+        self.fonts = [font, *extra_fonts]
+        self.favourite_font = favourite_font
         self.cell = cell
         self.missing = set()
         self.wrap = (0, 0)
@@ -44,9 +45,9 @@ class Renderer:
         self._style = self._label.get_style_context()
         self._style.add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
-    def _layout(self, word, size, angle=0):
+    def _layout(self, word, size, angle, font):
         layout = self._label.create_pango_layout(word)
-        description = Pango.FontDescription.from_string(self.font)
+        description = Pango.FontDescription.from_string(font)
         description.set_absolute_size(size * Pango.SCALE)
         layout.set_font_description(description)
         # A small line that is still wider than the image gets wrapped.
@@ -60,26 +61,27 @@ class Renderer:
         """The word as an 8-bit image: the same pixels for packing and painting."""
         key = (word, size, angle, info, self.wrap_below)
         if key not in self._masks:
-            w, h, ink_x, ink_y, ink_w, ink_h = info
+            w, h, ink_x, ink_y, ink_w, ink_h, font = info
             surface = cairo.ImageSurface(cairo.FORMAT_A8, w, h)
             context = cairo.Context(surface)
             context.translate(w / 2, h / 2)
             context.rotate(math.radians(angle))
             context.translate(-ink_w / 2 - ink_x, -ink_h / 2 - ink_y)
-            Gtk.render_layout(self._style, context, 0, 0, self._layout(word, size, angle))
+            Gtk.render_layout(self._style, context, 0, 0, self._layout(word, size, angle, font))
             surface.flush()
             self._masks[key] = surface
         return self._masks[key]
 
-    def shape(self, word, size, angle, gap):
-        layout = self._layout(word, size, angle)
+    def shape(self, word, size, angle, gap, number=0):
+        font = self.favourite_font if number < 0 else self.fonts[number]
+        layout = self._layout(word, size, angle, font)
         if layout.get_unknown_glyphs_count():
             self.missing.add(word)
         ink, _ = layout.get_pixel_extents()
         cos, sin = abs(math.cos(math.radians(angle))), abs(math.sin(math.radians(angle)))
         w = max(1, math.ceil(ink.width * cos + ink.height * sin - 1e-6) + 2)
         h = max(1, math.ceil(ink.width * sin + ink.height * cos - 1e-6) + 2)
-        info = (w, h, ink.x, ink.y, ink.width, ink.height)
+        info = (w, h, ink.x, ink.y, ink.width, ink.height, font)
         surface = self._mask(word, size, angle, info)
         rows = rows_from_alpha(surface.get_data(), w, h, surface.get_stride(), self.cell)
         return Shape(rows, (w + self.cell - 1) // self.cell, gap), info
@@ -93,6 +95,7 @@ class Renderer:
             self.wrap_below = 2 * small
             placements, unplaced = pack(
                 words, width, height, self.shape, cell=self.cell,
+                font_count=len(self.fonts), favourite_font=bool(self.favourite_font),
                 **dict(options, max_size=big, min_size=small))
             if not unplaced or small <= 8:
                 break

@@ -74,5 +74,13 @@
   "GIMP gradient": "Dégradé GIMP",
   "GIMP pattern": "Motif GIMP",
   "This fill could not be loaded.": "Ce remplissage n'a pas pu être chargé.",
-  "Turn the pattern with each word": "Tourner le motif avec chaque mot"
+  "Turn the pattern with each word": "Tourner le motif avec chaque mot",
+  "Fonts": "Polices",
+  "Main font": "Police principale",
+  "More fonts": "Autres polices",
+  "Add font": "Ajouter une police",
+  "Same font for each word": "Même police pour chaque mot",
+  "Random font for every copy": "Police au hasard pour chaque copie",
+  "Own font for favourites": "Police spéciale pour les favoris",
+  "Remove this font": "Retirer cette police"
 }
