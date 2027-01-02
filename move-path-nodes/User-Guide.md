@@ -2,123 +2,162 @@
 
 ## 1. Purpose
 
-**Move Path Nodes** lets you either move or delete path nodes whose
-anchor points fall inside the current image selection.
-
--   In move mode, the selected nodes move together by the same angle and
-    distance.
--   In delete mode, the selected nodes are removed from the path.
+Move or delete **multiple path nodes at once with a simple selection.**
+Instead of editing nodes one by one, select the anchor points you want to
+affect. The plug-in finds the matching nodes in the selected paths.
 
 The plug-in is written for **GIMP 3.2**.
 
-## 2. Prepare the image
+## Main Features
 
-1.  Open your image in GIMP.
-2.  Open the **Paths** panel.
-3.  Select the path, or paths, containing the nodes you want to move or
-    delete.
-4.  Create a selection around the nodes you want to affect.
-    -   The selection must include each node's anchor point.
-    -   Nodes outside the selection will not be affected.
+- **Two ways to pick nodes:** use a selection you already made, or select
+  several intersections one after the other while the plug-in runs.
+- **Any selection tool:** rectangle, ellipse, free select and so on.
+- **Move nodes together:** by angle and distance, by X and Y, or with the
+  mouse. Their Bézier handles follow them.
+- **Whole-number moves:** place nodes exactly on whole pixels.
+- **Delete multiple nodes:** remove all picked nodes at once.
+- **Two previews:** a small view in the dialog and the paths on the image.
+- **Safe editing:** click **OK** to apply, or **Cancel** to keep the
+  original paths.
 
-## 3. Run the plug-in
+## Quick Start
 
-1.  Open the **Tools** menu.
-2.  Choose **Move Path Nodes...**
-3.  Check the node count displayed in the dialog.
+1. Select one or more paths in GIMP's Paths panel.
+2. Draw a selection around the nodes you want to edit.
+3. Open **Tools → Move Path Nodes...**
+4. Choose **1. Select Area** and click **Next**.
+5. Move or delete the nodes, check the preview and click **OK**.
 
-The plug-in stops with an error if no path is selected, there is no
-active selection, or no selected-path nodes are inside the selection.
+## 2. Installation
 
-## 4. Choose the operation
+1. Create a folder named `move-path-nodes` in your GIMP plug-ins folder.
+2. Copy `move-path-nodes.py` into it.
+3. On Linux and macOS, make the file executable.
+4. Restart GIMP.
 
-### Move nodes
+## 3. Pick the nodes
 
-Leave the **Delete selected nodes** checkbox unchecked to move the
-selected nodes.
+Open your image, select the path or paths in the **Paths** panel, then choose
+**Tools → Move Path Nodes...** The first window offers two workflows.
 
-#### Angle
+### 1. Select Area
 
-Sets the movement direction in degrees:
+Use this when one selection covers all the nodes you want.
 
-    Angle Direction
-  ------- -----------
-       0° Right
-      90° Down
-     180° Left
-     270° Up
+1. Draw the selection **before** starting the plug-in.
+2. Choose **1. Select Area** and click **Next**.
 
-Enter a value or use the circular angle control.
+### 2. Select Path Intersection
 
-#### Distance (px)
+Use this to collect nodes from several places, for example where several
+paths meet.
 
-Sets the movement distance in pixels. The allowed range is **0 to 5000
-px**. The slider display is limited to 500 px, but you can type a larger
-value.
+1. Choose **2. Select Path Intersection** and click **Next**. Any existing
+   selection is removed.
+2. Choose any selection tool.
+3. Select around each intersection, one after the other. Picked nodes turn
+   red in the plug-in window, which also counts them.
+4. Click the plug-in window and press any key, or click **Next**.
 
-### Delete selected nodes
+Picks add up: drawing a new selection, or shrinking the current one, does not
+remove nodes already picked. Click **Clear picks** to start again. **Escape**
+or **Cancel** leaves the plug-in.
 
-1.  Check **Delete selected nodes** to remove the nodes inside the
-    selection.
-2.  Inspect the canvas preview. It shows how the path will look after
-    those nodes are deleted.
-3.  Uncheck the option to return to the move operation.
+### What counts as selected
 
-The preview lets you inspect the resulting path before committing the
-deletion.
+- The selection must include the node's anchor point. Bézier handles are
+  ignored.
+- All nodes at the same spot are picked together.
+- With a feathered selection, a node must be at least half selected.
+- Nodes outside the image are not picked.
 
-## 5. Preview
+## 4. Move nodes
 
-Preview is enabled by default.
+Leave **Delete selected nodes** unchecked. All values describe the movement
+from the nodes' starting position.
 
--   In move mode, changing the angle or distance updates the selected
-    nodes' positions on the canvas.
--   In delete mode, the canvas shows the path with the selected nodes
-    removed.
--   Turn **Preview** off to see the original path.
--   Turn it on again to see the proposed result.
+| Control | What it does | Slider range | Field range |
+|---|---|---|---|
+| Angle | Direction of the movement | 0 to 360° | 0 to 360° |
+| Distance (px) | Length of the movement | 0 to 500 | 0 to 7100 |
+| Position X | Horizontal movement | -500 to 500 | -5000 to 5000 |
+| Position Y | Vertical movement | -500 to 500 | -5000 to 5000 |
 
-For the preview, the plug-in temporarily makes the selected paths
-visible. Their original visibility settings are restored when the dialog
-closes.
+Angles: **0°** right, **90°** down, **180°** left, **270°** up.
 
-## 6. Apply or cancel
+You can move the nodes in any of these ways:
 
--   Click **OK** to apply the selected operation: move or delete.
--   Click **Cancel** to discard the preview and restore the original
-    path geometry.
+- Drag a **slider**.
+- Type in a **field** and press **Enter** or **Tab** to see the result. The
+  plug-in stays open until you click **OK**.
+- Use the **−/+** buttons beside a field.
+- Turn the round **angle control**.
+- Drag with the **mouse** in the small preview view.
 
-The applied operation is recorded as one undoable operation.
+The two boxes marked **X** and **Y** show the resulting position in the
+image, in pixels. With several nodes, they show the centre of the group.
+They cannot be edited.
 
-## 7. Important behaviour
+## 5. Delete nodes
 
--   Nodes are selected according to their anchor points, not their
-    Bézier handles.
--   When moving nodes, their two Bézier handles move with them,
-    preserving their positions relative to each node.
--   When deleting nodes, the preview shows how the path will look
-    without those nodes.
--   Nodes outside the selection remain unchanged.
--   The selection itself is not moved or modified.
--   The plug-in processes the paths selected when it is launched.
+1. Check **Delete selected nodes**. The movement controls turn grey.
+2. Check the preview to see the resulting paths.
+3. Click **OK** to delete, or uncheck the option to go back to moving.
 
-## 8. Example: move nodes 25 pixels down
+A stroke with no nodes left is removed. This option is off each time the
+dialog opens.
 
-1.  Select the required path in the Paths panel.
-2.  Draw a selection around the nodes to move.
-3.  Choose **Tools → Move Path Nodes...**
-4.  Make sure **Delete selected nodes** is unchecked.
-5.  Set **Angle** to `90`.
-6.  Set **Distance (px)** to `25`.
-7.  Inspect the preview.
-8.  Click **OK** to apply the movement.
+## 6. Options
 
-## 9. Example: delete selected nodes
+| Option | Effect |
+|---|---|
+| Move only between whole numbers | Moved nodes land on whole pixels. On by default. |
+| Delete selected nodes | Deletes the picked nodes instead of moving them. |
+| Preview on image | Shows the result on the image. Turn it off to see the original. On each time the dialog opens. |
+| Selection none | Removes the selection when you leave the plug-in. On by default. |
+| Values Zero | The next run starts at 0. Turn it off to get your last values back. On by default. |
 
-1.  Select the required path in the Paths panel.
-2.  Draw a selection around the nodes to delete.
-3.  Choose **Tools → Move Path Nodes...**
-4.  Check **Delete selected nodes**.
-5.  Inspect the canvas preview to verify the resulting path.
-6.  Click **OK** to apply the deletion, or **Cancel** to keep the
-    original path.
+The small view in the dialog always shows the result, even with **Preview on
+image** off.
+
+## 7. Apply or cancel
+
+- **OK** applies the move or deletion. The path change is a single undo step.
+  Selections you made while picking have their own undo steps.
+- **Cancel** restores the original paths.
+
+Hidden paths are shown while the plug-in runs. Their visibility is restored
+when it closes.
+
+## 8. Remembered settings
+
+- The plug-in remembers the size of the picking and moving windows, even
+  after **Cancel**.
+- After **OK**, it also remembers the chosen workflow and your options.
+- GIMP's **Repeat** command always uses the current selection and the last
+  applied values, **including deletion**. Check this before using it.
+
+## 9. Messages
+
+The plug-in stops with an error if no path is selected. With **Select Area**
+(or **Repeat**), it also stops if there is no selection or if no node of the
+selected paths is inside it.
+
+## 10. Example: move nodes 25 pixels down
+
+1. Select the path in the Paths panel.
+2. Draw a selection around the nodes to move.
+3. Choose **Tools → Move Path Nodes...**, then **1. Select Area**.
+4. Set **Position X** to `0` and **Position Y** to `25`.
+5. Check the preview and click **OK**.
+
+## 11. Example: delete nodes at two intersections
+
+1. Select the paths in the Paths panel.
+2. Choose **Tools → Move Path Nodes...**, then
+   **2. Select Path Intersection**.
+3. Select around the first intersection, then around the second.
+4. Click the plug-in window and press any key.
+5. Check **Delete selected nodes**.
+6. Check the preview and click **OK**.
